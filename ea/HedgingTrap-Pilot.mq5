@@ -31,12 +31,12 @@ input int      InpTrailingHedging        = 500;              // Trailing Hedging
 input int      InpTrailingHedgingLock    = 0;              // Trailing Hedging Lock (jarak kunci dari BEP)
 
 input group "=== Risk & Target Settings (USD/USC) ==="
-input double   InpBasketSL_USD           = 0;          // Basket SL (USD/USC, 0 = Disabled)
+input double   InpBasketSL_USD           = 10000;          // Basket SL (USD/USC, 0 = Disabled)
 input double   InpTargetProfitUSD        = 0;          // Target Profit Basket (USD/USC, 0 = Disabled)
 
 input group "=== Panel Display Settings ==="
 input ENUM_DISPLAY_CURRENCY InpDisplayCurrency = CURR_IDR; // Default Currency Display
-input double   InpUSDIDRRate             = 17000.0;         // Kurs USD ke IDR
+input double   InpUSDIDRRate             = 18000;         // Kurs USD ke IDR
 
 // --- GLOBAL VARIABLES ---
 CTrade         trade;
