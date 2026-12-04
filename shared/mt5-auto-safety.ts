@@ -1,6 +1,40 @@
 export const DEFAULT_MINIMUM_AUTO_BALANCE = 10;
 export const MINIMUM_AUTO_BALANCE = { min: 0.01, max: 1_000_000_000_000 } as const;
 
+export function hedgingTrapMinimumAutoBalance(
+  minimumUsd: number,
+  currency: string,
+  isCentAccount: boolean,
+  usdIdrRate = 18_000
+): number | null {
+  if (
+    !Number.isFinite(minimumUsd) ||
+    minimumUsd < MINIMUM_AUTO_BALANCE.min ||
+    minimumUsd > MINIMUM_AUTO_BALANCE.max
+  )
+    return null;
+
+  const normalizedCurrency = currency.trim().toUpperCase();
+  let accountUnits: number | null = null;
+  if (normalizedCurrency === "USD")
+    accountUnits = isCentAccount ? null : minimumUsd;
+  if (
+    normalizedCurrency.includes("USC") ||
+    normalizedCurrency.includes("CENT")
+  )
+    accountUnits = minimumUsd * 100;
+  if (
+    normalizedCurrency === "IDC" &&
+    isCentAccount &&
+    Number.isFinite(usdIdrRate) &&
+    usdIdrRate > 0
+  )
+    accountUnits = minimumUsd * usdIdrRate * 100;
+  return accountUnits !== null && accountUnits <= MINIMUM_AUTO_BALANCE.max
+    ? accountUnits
+    : null;
+}
+
 export type AutoBalanceUnit = "USD" | "USC" | "IDC";
 export type AutoBalanceRejectionReason =
   | "below_minimum"

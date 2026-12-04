@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   checkMinimumAutoBalance,
   DEFAULT_MINIMUM_AUTO_BALANCE,
+  hedgingTrapMinimumAutoBalance,
 } from "../shared/mt5-auto-safety";
 
 describe("minimum AUTO balance", () => {
@@ -10,6 +11,24 @@ describe("minimum AUTO balance", () => {
     expect(checkMinimumAutoBalance(9.99, "USD", false).allowed).toBe(false);
     expect(checkMinimumAutoBalance(10, "USD", false).allowed).toBe(true);
     expect(checkMinimumAutoBalance(10.01, "USD", false).allowed).toBe(true);
+  });
+
+  it("converts the HedgingTrap default to 10 USD or 1000 USC raw units", () => {
+    expect(hedgingTrapMinimumAutoBalance(10, "USD", false)).toBe(10);
+    expect(hedgingTrapMinimumAutoBalance(10, "USC", true)).toBe(1000);
+    expect(hedgingTrapMinimumAutoBalance(10, "IDC", true, 18000)).toBe(
+      18_000_000
+    );
+    expect(hedgingTrapMinimumAutoBalance(10, "USD", true)).toBeNull();
+    expect(hedgingTrapMinimumAutoBalance(10, "EUR", false)).toBeNull();
+    expect(hedgingTrapMinimumAutoBalance(1e12, "USC", true)).toBeNull();
+    expect(hedgingTrapMinimumAutoBalance(1e12, "IDC", true)).toBeNull();
+  });
+
+  it("converts a user-configured HedgingTrap minimum using the account unit", () => {
+    expect(hedgingTrapMinimumAutoBalance(25, "USD", false)).toBe(25);
+    expect(hedgingTrapMinimumAutoBalance(25, "USC", true)).toBe(2500);
+    expect(hedgingTrapMinimumAutoBalance(0, "USD", false)).toBeNull();
   });
 
   it("compares USC values directly without multiplying by 100", () => {

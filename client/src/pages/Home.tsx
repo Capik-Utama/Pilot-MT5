@@ -92,7 +92,7 @@ type Account = {
   }[];
 };
 function eaCardTitle(account: Account) {
-  if (account.ea_panel === "hedgingtrap") return "HedgingTrap-Pilot";
+  if (account.ea_panel === "hedgingtrap") return "Hedging_By_Capik";
   const config = account.ea_config ?? {};
   const isTrendByCapik =
     account.ea_panel === "trend-by-capik" ||

@@ -44,6 +44,9 @@ input group "=== Risk & Target Settings (USD/USC) ==="
 input double   InpBasketSL_USD           = 10000;          // Basket SL (USD/USC, 0 = Disabled)
 input double   InpTargetProfitUSD        = 0;          // Target Profit Basket (USD/USC, 0 = Disabled)
 
+input group "=== AUTO Safety ==="
+input double   InpMinimumAutoBalanceUSD  = 10.0;           // Minimum AUTO dalam USD (setara 1000 USC)
+
 input group "=== Panel Display Settings ==="
 input ENUM_DISPLAY_CURRENCY InpDisplayCurrency = CURR_IDR; // Default Currency Display
 input double   InpUSDIDRRate             = 18000;         // Kurs USD ke IDR
@@ -119,6 +122,7 @@ void PilotRememberIntervals();
 bool PilotAutoBalanceAllows(string &reason);
 bool PilotTryEnableAuto(string &reason);
 void PilotEnforceAutoBalance();
+double MinimumAutoBalanceAccountUnits();
 bool PilotOpenMarketOrder(const bool isBuy, string &result);
 bool PilotClosePositions(const int direction, string &result);
 void PilotResetStatistics();
@@ -160,7 +164,13 @@ int OnInit()
 
    PilotRemoteActive = EnablePilotRemote && EAConnectionToken != "" && !MQLInfoInteger(MQL_TESTER);
    PilotModeSynced = !PilotRemoteActive;
-   isAutoTradingActive = !PilotRemoteActive; // Token aktif: tunggu mode server; default aman MANUAL.
+   isAutoTradingActive = false; // Mode remote menunggu server; mode lokal harus lolos guard saldo minimum.
+   if(!PilotRemoteActive)
+   {
+      string localAutoReason = "";
+      if(!PilotTryEnableAuto(localAutoReason))
+         Print("MT5 Pilot: AUTO lokal tidak diaktifkan. ", localAutoReason);
+   }
    PilotTelemetryIntervalMs = PilotNormalizeInterval(InputPengirimanInfoKePilotMs);
    PilotPollingIntervalMs = PilotNormalizeInterval(InputPengecekanPerintahPilotMs);
    PilotInputIntervalsPending = PilotIntervalsChanged();
@@ -198,7 +208,7 @@ void OnDeinit(const int reason)
 //+------------------------------------------------------------------+
 void OnTick()
 {
-   if(PilotRemoteActive) PilotEnforceAutoBalance();
+   PilotEnforceAutoBalance();
    MqlDateTime dt;
    TimeToStruct(TimeCurrent(), dt);
    
@@ -342,6 +352,8 @@ void CheckVirtualInitialTrigger()
 void ManageVirtualHedging()
 {
    if(isTargetHitStatus) return;
+   string minimumReason = "";
+   if(!PilotAutoBalanceAllows(minimumReason)) return;
 
    double point = SymbolInfoDouble(_Symbol, SYMBOL_POINT);
    double ask   = SymbolInfoDouble(_Symbol, SYMBOL_ASK);
@@ -773,22 +785,45 @@ bool IsCentAccount()
    return false;
 }
 
+string FormatNumberWithThousands(double value, int decimals)
+{
+   if(!MathIsValidNumber(value)) return "-";
+   int safeDecimals = (int)MathMax(0, MathMin(decimals, 8));
+   string formatted = DoubleToString(MathAbs(value), safeDecimals);
+   int decimalPoint = StringFind(formatted, ".");
+   string whole = decimalPoint >= 0 ? StringSubstr(formatted, 0, decimalPoint) : formatted;
+   string fraction = decimalPoint >= 0 ? StringSubstr(formatted, decimalPoint + 1) : "";
+   while(StringLen(fraction) > 0 && StringGetCharacter(fraction, StringLen(fraction) - 1) == '0')
+      fraction = StringSubstr(fraction, 0, StringLen(fraction) - 1);
+
+   string grouped = "";
+   int wholeLength = StringLen(whole);
+   for(int i = 0; i < wholeLength; i++)
+   {
+      if(i > 0 && (wholeLength - i) % 3 == 0) grouped += ".";
+      grouped += StringSubstr(whole, i, 1);
+   }
+   if(fraction != "") grouped += "," + fraction;
+   if(value < 0) grouped = "-" + grouped;
+   return grouped;
+}
+
 string FormatCurrency(double amountBase)
 {
-   if(CurrentCurrencyMode == 1) 
+   if(CurrentCurrencyMode == 1)
    {
       double uscVal = IsCentAccount() ? amountBase : (amountBase * 100.0);
-      return StringFormat("%.2f USC", uscVal);
+      return FormatNumberWithThousands(uscVal, 2) + " USC";
    }
-   else if(CurrentCurrencyMode == 2) 
+   else if(CurrentCurrencyMode == 2)
    {
       double usdVal = IsCentAccount() ? (amountBase / 100.0) : amountBase;
-      return StringFormat("%.0f IDR", usdVal * InpUsdToIdr);
+      return FormatNumberWithThousands(usdVal * InpUsdToIdr, 0) + " IDR";
    }
-   else 
+   else
    {
       double usdVal = IsCentAccount() ? (amountBase / 100.0) : amountBase;
-      return StringFormat("%.2f USD", usdVal);
+      return FormatNumberWithThousands(usdVal, 2) + " USD";
    }
 }
 
@@ -915,7 +950,7 @@ void CreateDashboard()
       ObjectSetInteger(0, bgName, OBJPROP_BACK, false); 
    }
 
-   CreateUILabel("Header", "*Hedging-By-Capik*", 240, 16, clrLime, 18, true);
+   CreateUILabel("Header", "Hedging_By_Capik", 240, 16, clrLime, 18, true);
 
    CreateUIButton("BtnManual", "MANUAL", 240, 50, 105, 22, (!isAutoTradingActive ? clrLime : clrGray), clrWhite, 12);
    CreateUIButton("BtnAuto", "AUTO", 115, 50, 105, 22, (isAutoTradingActive ? clrLime : clrGray), clrWhite, 12);
@@ -1012,8 +1047,14 @@ bool PilotAutoBalanceAllows(string &reason)
       reason = "AUTO hanya diizinkan untuk akun USD atau USC/IDC yang terdeteksi dengan benar.";
       return false;
    }
-   if(balance < 10.0) {
-      reason = StringFormat("Saldo %.2f %s di bawah minimum 10 unit akun.", balance, currency);
+   double minimum = MinimumAutoBalanceAccountUnits();
+   if(!MathIsValidNumber(minimum) || minimum < 0.01 || minimum > 1e12) {
+      reason = "Pengaturan saldo minimum AUTO tidak valid untuk mata uang akun ini.";
+      return false;
+   }
+   if(balance < minimum) {
+      reason = "Saldo " + FormatNumberWithThousands(balance, 2) + " " + currency +
+         " di bawah minimum " + FormatNumberWithThousands(minimum, 2) + " " + currency + ".";
       return false;
    }
    reason = "";
@@ -1026,7 +1067,7 @@ bool PilotTryEnableAuto(string &reason)
       reason = "Target sudah tercapai; gunakan RESET setelah memeriksa akun.";
       return false;
    }
-   if(PilotRemoteActive && !PilotAutoBalanceAllows(reason)) return false;
+   if(!PilotAutoBalanceAllows(reason)) return false;
    isAutoTradingActive = true;
    PilotModeSynced = true;
    return true;
@@ -1034,7 +1075,7 @@ bool PilotTryEnableAuto(string &reason)
 
 void PilotEnforceAutoBalance()
 {
-   if(!PilotRemoteActive || !isAutoTradingActive) return;
+   if(!isAutoTradingActive) return;
    string reason = "";
    if(!PilotAutoBalanceAllows(reason)) {
       isAutoTradingActive = false;
@@ -1042,6 +1083,24 @@ void PilotEnforceAutoBalance()
       RefreshDashboardUI();
       Print("MT5 Pilot: AUTO kembali ke MANUAL. ", reason);
    }
+}
+
+double MinimumAutoBalanceAccountUnits()
+{
+   if(!MathIsValidNumber(InpMinimumAutoBalanceUSD) ||
+      InpMinimumAutoBalanceUSD < 0.01 || InpMinimumAutoBalanceUSD > 1e12)
+      return 0.0;
+
+   string currency = AccountInfoString(ACCOUNT_CURRENCY);
+   StringToUpper(currency);
+   if(currency == "USD")
+      return IsCentAccount() ? 0.0 : InpMinimumAutoBalanceUSD;
+   if(StringFind(currency, "USC") >= 0 || StringFind(currency, "CENT") >= 0)
+      return InpMinimumAutoBalanceUSD * 100.0;
+   if(currency == "IDC" && IsCentAccount() &&
+      MathIsValidNumber(InpUSDIDRRate) && InpUSDIDRRate > 0.0)
+      return InpMinimumAutoBalanceUSD * InpUSDIDRRate * 100.0;
+   return 0.0;
 }
 
 int PilotHttp(const string method, const string route, const string body, string &response)
@@ -1240,7 +1299,8 @@ void PilotSendTelemetry()
       ",\"basketSlSet\":" + DoubleToString(InpBasketSL_USD, 2) +
       ",\"basketSlType\":\"money\",\"dailyTargetSet\":" + DoubleToString(InpTargetProfitUSD, 2) +
       ",\"basketTpSet\":" + DoubleToString(InpTargetProfitUSD, 2) +
-      ",\"minimumBalanceSet\":10" +
+      ",\"minimumBalanceSet\":" + DoubleToString(MinimumAutoBalanceAccountUnits(), 2) +
+      ",\"minimumBalanceUsdSet\":" + DoubleToString(InpMinimumAutoBalanceUSD, 2) +
       ",\"maxFloatBuy\":" + DoubleToString(PilotMaxFloatBuy, 2) +
       ",\"maxFloatSell\":" + DoubleToString(PilotMaxFloatSell, 2) +
       ",\"runningFloat\":" + DoubleToString(floating, 2) +
