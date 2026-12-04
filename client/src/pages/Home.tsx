@@ -264,6 +264,7 @@ function AccountTelemetry({
     config.JarakTrailingPending === 0;
   const isTrendByCapik =
     account.ea_panel === "trend-by-capik" || looksLikeTrendByCapik;
+  const isHedgingTrap = account.ea_panel === "hedgingtrap";
   const isCentAccount =
     account.is_cent_account || /USC|IDC|CENT/i.test(account.currency);
   const showMoney = (value: unknown) => {
@@ -325,6 +326,77 @@ function AccountTelemetry({
         ? "INVALID"
         : `-${basketSlValue.toFixed(1)}%`
       : `-${showMoney(account.basket_sl_set)}`;
+  const hedgingMaxDdBuy = finiteNumber(account.max_dd_buy);
+  const hedgingMaxDdSell = finiteNumber(account.max_dd_sell);
+  const hedgingMaxDd =
+    hedgingMaxDdBuy === null && hedgingMaxDdSell === null
+      ? null
+      : Math.max(hedgingMaxDdBuy ?? 0, hedgingMaxDdSell ?? 0);
+  if (isHedgingTrap) {
+    return (
+      <>
+        <div className="pilot-metrics pilot-panel-metrics pilot-config-telemetry">
+          <div className="metric-sl">
+            <span>SL</span>
+            <strong>
+              {!account.telemetry_received
+                ? "—"
+                : account.basket_sl_set > 0
+                  ? showMoney(account.basket_sl_set)
+                  : "DISABLED"}
+            </strong>
+          </div>
+          <div className="metric-target">
+            <span>Target Harian</span>
+            <strong>
+              {!account.telemetry_received
+                ? "—"
+                : account.daily_target_set > 0
+                  ? showMoney(account.daily_target_set)
+                  : "DISABLED"}
+            </strong>
+          </div>
+          <div className="metric-float-buy">
+            <span>Posisi Aktiv</span>
+            <strong>
+              {account.telemetry_received
+                ? (finiteNumber(account.open_positions) ?? "INVALID")
+                : "—"}
+            </strong>
+          </div>
+          <div className="metric-float-sell">
+            <span>Max DD</span>
+            <strong>
+              {hedgingMaxDd === null ? "INVALID" : showMoney(hedgingMaxDd)}
+            </strong>
+          </div>
+          <div
+            className={`metric-running ${account.running_float >= 0 ? "positive" : "negative"}`}
+          >
+            <span>Running</span>
+            <strong>{showMoney(account.running_float)}</strong>
+          </div>
+          <div
+            className={`metric-profit ${account.profit >= 0 ? "profit-positive" : "profit-negative"}`}
+          >
+            <span>Profit</span>
+            <strong>{showMoney(account.profit)}</strong>
+          </div>
+          <div className="metric-status">
+            <span>Status</span>
+            <strong>
+              {account.telemetry_received
+                ? account.ea_status || (account.running ? "ACTIVE" : "MANUAL")
+                : "MENUNGGU EA"}
+            </strong>
+          </div>
+        </div>
+        <footer className="pilot-account-footer pilot-config-footer">
+          <span>Token EA •••• {account.token_hint}</span>
+        </footer>
+      </>
+    );
+  }
   if (isTrendByCapik) {
     return (
       <>

@@ -1001,9 +1001,9 @@ void CreateDashboard()
    CreateUILabel("BasketSLSet", "SL: 0", 235, 170, clrOrange, 10, true);
    CreateUILabel("TargetProfitSet", "Target Harian: 0", 235, 190, clrLime, 10, true);
    CreateUILabel("PendingOrders", "Posisi Aktiv: 0", 235, 210, clrWhite, 10, true);
-   CreateUILabel("MaxFloat", "Max Float-: 0", 235, 230, clrDeepSkyBlue, 11, true); 
+   CreateUILabel("MaxFloat", "Max DD: 0", 235, 230, clrDeepSkyBlue, 11, true);
    CreateUILabel("Running", "Running: 0", 235, 250, clrYellow, 11, true);
-   CreateUILabel("Profit", "Profit Harian: 0", 235, 270, clrLime, 12, true);
+   CreateUILabel("Profit", "Profit: 0", 235, 270, clrLime, 12, true);
    
    // Label Status (Warna Putih)
    CreateUILabel("StatusText", "Status: Running", 235, 292, clrWhite, 11, true);
@@ -1569,14 +1569,15 @@ void RefreshDashboardUI()
    int totalActivePositions = GetActivePositionCount();
    ObjectSetString(0, UIPrefix + "PendingOrders", OBJPROP_TEXT, "Posisi Aktiv: " + IntegerToString(totalActivePositions));
 
-   ObjectSetString(0, UIPrefix + "MaxFloat", OBJPROP_TEXT, "Max Float-: " + FormatCurrency(maxDrawdownToday));
+   double maxDd = MathMax(PilotMaxDrawdownBuy, PilotMaxDrawdownSell);
+   ObjectSetString(0, UIPrefix + "MaxFloat", OBJPROP_TEXT, "Max DD: " + FormatCurrency(maxDd));
 
    double curProfBase = GetTotalPositionsProfitInBase();
    ObjectSetString(0, UIPrefix + "Running", OBJPROP_TEXT, "Running: " + FormatCurrency(curProfBase));
    ObjectSetInteger(0, UIPrefix + "Running", OBJPROP_COLOR, (curProfBase >= 0 ? clrLime : clrYellow));
 
    double closedProfBase = GetClosedProfitInBase();
-   ObjectSetString(0, UIPrefix + "Profit", OBJPROP_TEXT, "Profit Harian: " + FormatCurrency(closedProfBase));
+   ObjectSetString(0, UIPrefix + "Profit", OBJPROP_TEXT, "Profit: " + FormatCurrency(closedProfBase));
    ObjectSetInteger(0, UIPrefix + "Profit", OBJPROP_COLOR, (closedProfBase >= 0 ? clrLime : clrRed));
 
    // Logika Teks Status & Selalu Berwarna Putih
