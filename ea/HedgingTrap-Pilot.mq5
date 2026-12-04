@@ -31,14 +31,14 @@ input ulong    InpMagicNumber              = 888123;        // Magic Number
 input group "=== Distance & Lot Settings ==="
 input int      InpInitialPendingDistance = 250;              // Jarak Trigger Awal Virtual (poin)
 input double   InpStartLot               = 0.01;            // Lot Awal
-input double   InpLotMultiplier          = 2.5;             // Kelipatan lot Hedging
-input int      InpHedgingDistance        = 2500;             // Jarak Hedging Virtual (poin)
+input double   InpLotMultiplier          = 2;             // Kelipatan lot Hedging
+input int      InpHedgingDistance        = 500;             // Jarak Hedging Virtual (poin)
 
 input group "=== Trailing / SL+ Settings ==="
 input int      InpTrailingAwal           = 1000;             // Trailing Awal (jika tidak ada hedging)
-input int      InpTrailingAwalLock       = 5000;              // Trailing Awal Lock (jarak kunci dari harga)
-input int      InpTrailingHedging        = 1000;              // Trailing Hedging (jika ada hedging, dari BEP)
-input int      InpTrailingHedgingLock    = 500;              // Trailing Hedging Lock (jarak kunci dari BEP)
+input int      InpTrailingAwalLock       = 250;              // Trailing Awal Lock (jarak kunci dari harga)
+input int      InpTrailingHedging        = 500;              // Trailing Hedging (jika ada hedging, dari BEP)
+input int      InpTrailingHedgingLock    = 250;              // Trailing Hedging Lock (jarak kunci dari BEP)
 
 input group "=== Risk & Target Settings (USD/USC) ==="
 input double   InpBasketSL_USD           = 10000;          // Basket SL (USD/USC, 0 = Disabled)
