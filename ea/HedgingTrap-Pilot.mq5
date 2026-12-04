@@ -812,7 +812,7 @@ bool IsCentAccount()
    string accCurrency = AccountInfoString(ACCOUNT_CURRENCY);
    string symbol = _Symbol;
    
-   if(StringFind(accCurrency, "USC") >= 0 || StringFind(accCurrency, "IDC") >= 0 || StringFind(accCurrency, "Cent") >= 0 ||
+   if(StringFind(accCurrency, "USC") >= 0 || StringFind(accCurrency, "IDC") >= 0 || StringFind(accCurrency, "IDR") >= 0 || StringFind(accCurrency, "Cent") >= 0 ||
       StringFind(accCurrency, "cent") >= 0 || StringFind(symbol, ".sc") >= 0 || StringFind(symbol, "USC") >= 0) {
       return true;
    }
@@ -1072,7 +1072,7 @@ bool PilotAutoBalanceAllows(string &reason)
    StringToUpper(currency);
    bool cent = IsCentAccount();
    double balance = AccountInfoDouble(ACCOUNT_BALANCE);
-   bool supportedCent = StringFind(currency, "USC") >= 0 || StringFind(currency, "CENT") >= 0 || currency == "IDC";
+   bool supportedCent = StringFind(currency, "USC") >= 0 || StringFind(currency, "CENT") >= 0 || currency == "IDC" || currency == "IDR";
    if(currency == "USD" && cent) {
       reason = "Mata uang USD bertentangan dengan deteksi akun cent.";
       return false;
@@ -1131,7 +1131,7 @@ double MinimumAutoBalanceAccountUnits()
       return IsCentAccount() ? 0.0 : HTMinimumAutoBalanceUSD;
    if(StringFind(currency, "USC") >= 0 || StringFind(currency, "CENT") >= 0)
       return HTMinimumAutoBalanceUSD * 100.0;
-   if(currency == "IDC" && IsCentAccount() &&
+   if((currency == "IDC" || currency == "IDR") && IsCentAccount() &&
       MathIsValidNumber(HTUSDIDRRate) && HTUSDIDRRate > 0.0)
       return HTMinimumAutoBalanceUSD * HTUSDIDRRate * 100.0;
    return 0.0;

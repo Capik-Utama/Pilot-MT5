@@ -15,6 +15,9 @@ export function hedgingTrapMinimumAutoBalance(
     return null;
 
   const normalizedCurrency = currency.trim().toUpperCase();
+  const isIdrCentAccount =
+    normalizedCurrency === "IDC" ||
+    (normalizedCurrency === "IDR" && isCentAccount === true);
   let accountUnits: number | null = null;
   if (normalizedCurrency === "USD")
     accountUnits = isCentAccount ? null : minimumUsd;
@@ -24,8 +27,7 @@ export function hedgingTrapMinimumAutoBalance(
   )
     accountUnits = minimumUsd * 100;
   if (
-    normalizedCurrency === "IDC" &&
-    isCentAccount &&
+    isIdrCentAccount &&
     Number.isFinite(usdIdrRate) &&
     usdIdrRate > 0
   )
@@ -86,7 +88,9 @@ export function checkMinimumAutoBalance(
   }
 
   const normalizedCurrency = currency.trim().toUpperCase();
-  const isIdrCentAccount = normalizedCurrency === "IDC";
+  const isIdrCentAccount =
+    normalizedCurrency === "IDC" ||
+    (normalizedCurrency === "IDR" && isCentAccount === true);
   const currencyIsCent =
     isIdrCentAccount ||
     normalizedCurrency.includes("USC") ||

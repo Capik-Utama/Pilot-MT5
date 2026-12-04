@@ -19,6 +19,9 @@ describe("minimum AUTO balance", () => {
     expect(hedgingTrapMinimumAutoBalance(10, "IDC", true, 18000)).toBe(
       18_000_000
     );
+    expect(hedgingTrapMinimumAutoBalance(10, "IDR", true, 18000)).toBe(
+      18_000_000
+    );
     expect(hedgingTrapMinimumAutoBalance(10, "USD", true)).toBeNull();
     expect(hedgingTrapMinimumAutoBalance(10, "EUR", false)).toBeNull();
     expect(hedgingTrapMinimumAutoBalance(1e12, "USC", true)).toBeNull();
@@ -37,6 +40,13 @@ describe("minimum AUTO balance", () => {
       allowed: true,
       unit: "USC",
       requiredBalance: 10,
+    });
+    expect(
+      checkMinimumAutoBalance(18_000_000, "IDR", true, 18_000_000)
+    ).toMatchObject({
+      allowed: true,
+      unit: "IDC",
+      requiredBalance: 18_000_000,
     });
   });
 
