@@ -93,6 +93,11 @@ double BT_TrailingStartUSD = 0.0;
 double BT_TrailingStepUSD = 0.0;
 double BT_USDIDRRate = 0.0;
 ulong  BT_MagicNumber = 0;
+bool   BT_UseTimer = false;
+int    BT_StartHour = 0;
+int    BT_StartMinute = 0;
+int    BT_EndHour = 23;
+int    BT_EndMinute = 0;
 int PilotTelemetryIntervalMs = 500;
 int PilotPollingIntervalMs = 1000;
 uint LastPilotTelemetryAt = 0;
@@ -241,10 +246,10 @@ void CheckFillingMode()
 //+------------------------------------------------------------------+
 bool IsTradingTime()
 {
-   if(!InpUseTimer) return true; // Bypass jika timer tidak diaktifkan
+   if(!BT_UseTimer) return true; // Bypass jika timer tidak diaktifkan
 
-   int startMinutes = InpStartHour * 60 + InpStartMinute;
-   int endMinutes = InpEndHour * 60 + InpEndMinute;
+   int startMinutes = BT_StartHour * 60 + BT_StartMinute;
+   int endMinutes = BT_EndHour * 60 + BT_EndMinute;
    
    MqlDateTime dt;
    TimeToStruct(TimeCurrent(), dt);
@@ -323,6 +328,11 @@ int OnInit()
    BT_TrailingStepUSD = InpTrailingStepUSD;
    BT_USDIDRRate = InpUSDIDRRate;
    BT_MagicNumber = InpMagicNumber;
+   BT_UseTimer = InpUseTimer;
+   BT_StartHour = InpStartHour;
+   BT_StartMinute = InpStartMinute;
+   BT_EndHour = InpEndHour;
+   BT_EndMinute = InpEndMinute;
    trade.SetExpertMagicNumber(BT_MagicNumber);
    CheckFillingMode();
    
@@ -1088,14 +1098,25 @@ string PilotJsonObject(const string json,const string key)
 }
 string PilotConfigJson()
 {
-   return "{\"ModePerdagangan\":0,\"MataUangTampilan\":"+IntegerToString(CurrentCurrencyMode)+
-      ",\"KursUSD_IDR\":"+DoubleToString(BT_USDIDRRate,8)+",\"MagicBeli\":"+IntegerToString((int)BT_MagicNumber)+
-      ",\"MagicJual\":"+IntegerToString((int)BT_MagicNumber)+",\"LotAwal\":"+DoubleToString(BT_StartLot,8)+
-      ",\"PenggandaLot\":"+DoubleToString(BT_LotMultiplier,8)+",\"LotMaksimal\":1000,\"LangkahLayer\":1,\"JarakGrid\":"+IntegerToString(BT_GridDistance)+
-      ",\"JarakTrailingPending\":0,\"JenisBatasRugi\":0,\"BatasKerugian\":"+DoubleToString(BT_BasketSL_USD,8)+
-      ",\"JedaSetelahSLMenit\":0,\"TargetHarian\":"+DoubleToString(BT_TargetProfitUSD,8)+
-      ",\"SetelahTargetTercapai\":0,\"ModeTrailing\":"+(BT_UseTrailing?"1":"0")+
-      ",\"MulaiTrailingPoin\":0,\"KunciProfitPoin\":0,\"LangkahTrailingPoin\":0,\"MinimumAutoBalanceUSD\":"+DoubleToString(MathMax(BT_MinBalanceUSD,0.01),2)+"}";
+   return "{\"GridDistance\":"+IntegerToString(BT_GridDistance)+
+      ",\"MaxLevels\":"+IntegerToString(BT_MaxLevels)+
+      ",\"StartLot\":"+DoubleToString(BT_StartLot,8)+
+      ",\"LotMultiplier\":"+DoubleToString(BT_LotMultiplier,8)+
+      ",\"MagicNumber\":"+IntegerToString((int)BT_MagicNumber)+
+      ",\"MinimumAutoBalanceUSD\":"+DoubleToString(MathMax(BT_MinBalanceUSD,0.01),2)+
+      ",\"BasketTP_USD\":"+DoubleToString(BT_BasketTP_USD,8)+
+      ",\"BasketSL_USD\":"+DoubleToString(BT_BasketSL_USD,8)+
+      ",\"TargetProfitUSD\":"+DoubleToString(BT_TargetProfitUSD,8)+
+      ",\"UseTrailing\":"+(BT_UseTrailing?"1":"0")+
+      ",\"TrailingStartUSD\":"+DoubleToString(BT_TrailingStartUSD,8)+
+      ",\"TrailingStepUSD\":"+DoubleToString(BT_TrailingStepUSD,8)+
+      ",\"DisplayCurrency\":"+IntegerToString(CurrentCurrencyMode)+
+      ",\"USDIDRRate\":"+DoubleToString(BT_USDIDRRate,8)+
+      ",\"UseTimer\":"+(BT_UseTimer?"1":"0")+
+      ",\"StartHour\":"+IntegerToString(BT_StartHour)+
+      ",\"StartMinute\":"+IntegerToString(BT_StartMinute)+
+      ",\"EndHour\":"+IntegerToString(BT_EndHour)+
+      ",\"EndMinute\":"+IntegerToString(BT_EndMinute)+"}";
 }
 string PilotConfigStateFile()
 {
@@ -1120,18 +1141,45 @@ void PilotRestoreConfigState()
 }
 bool PilotApplyConfig(const string json)
 {
-   BT_StartLot=PilotJsonNumber(json,"LotAwal",BT_StartLot);
-   BT_LotMultiplier=PilotJsonNumber(json,"PenggandaLot",BT_LotMultiplier);
-   BT_GridDistance=(int)PilotJsonNumber(json,"JarakGrid",BT_GridDistance);
-   BT_BasketSL_USD=PilotJsonNumber(json,"BatasKerugian",BT_BasketSL_USD);
-   BT_TargetProfitUSD=PilotJsonNumber(json,"TargetHarian",BT_TargetProfitUSD);
-   BT_MinBalanceUSD=PilotJsonNumber(json,"MinimumAutoBalanceUSD",BT_MinBalanceUSD);
-   BT_USDIDRRate=PilotJsonNumber(json,"KursUSD_IDR",BT_USDIDRRate);
-   BT_UseTrailing=PilotJsonNumber(json,"ModeTrailing",BT_UseTrailing?1:0)>0.5;
-   int currency=(int)PilotJsonNumber(json,"MataUangTampilan",CurrentCurrencyMode);
-   CurrentCurrencyMode=(currency>=0&&currency<=2)?currency:CurrentCurrencyMode;
-   InpUsdToIdr=BT_USDIDRRate;
-   if(BT_GridDistance<0||BT_StartLot<=0||BT_LotMultiplier<=0||BT_BasketSL_USD<0||BT_TargetProfitUSD<0||BT_MinBalanceUSD<0) return false;
+   int gridDistance=(int)PilotJsonNumber(json,"GridDistance",PilotJsonNumber(json,"JarakGrid",BT_GridDistance));
+   int maxLevels=(int)PilotJsonNumber(json,"MaxLevels",BT_MaxLevels);
+   double startLot=PilotJsonNumber(json,"StartLot",PilotJsonNumber(json,"LotAwal",BT_StartLot));
+   double lotMultiplier=PilotJsonNumber(json,"LotMultiplier",PilotJsonNumber(json,"PenggandaLot",BT_LotMultiplier));
+   ulong magic=(ulong)PilotJsonNumber(json,"MagicNumber",BT_MagicNumber);
+   double minBalance=PilotJsonNumber(json,"MinimumAutoBalanceUSD",BT_MinBalanceUSD);
+   double basketTP=PilotJsonNumber(json,"BasketTP_USD",BT_BasketTP_USD);
+   double basketSL=PilotJsonNumber(json,"BasketSL_USD",PilotJsonNumber(json,"BatasKerugian",BT_BasketSL_USD));
+   double target=PilotJsonNumber(json,"TargetProfitUSD",PilotJsonNumber(json,"TargetHarian",BT_TargetProfitUSD));
+   bool useTrailing=PilotJsonNumber(json,"UseTrailing",PilotJsonNumber(json,"ModeTrailing",BT_UseTrailing?1:0))>0.5;
+   double trailingStart=PilotJsonNumber(json,"TrailingStartUSD",BT_TrailingStartUSD);
+   double trailingStep=PilotJsonNumber(json,"TrailingStepUSD",BT_TrailingStepUSD);
+   double rate=PilotJsonNumber(json,"USDIDRRate",PilotJsonNumber(json,"KursUSD_IDR",BT_USDIDRRate));
+   int currency=(int)PilotJsonNumber(json,"DisplayCurrency",PilotJsonNumber(json,"MataUangTampilan",CurrentCurrencyMode));
+   bool useTimer=PilotJsonNumber(json,"UseTimer",BT_UseTimer?1:0)>0.5;
+   int startHour=(int)PilotJsonNumber(json,"StartHour",BT_StartHour);
+   int startMinute=(int)PilotJsonNumber(json,"StartMinute",BT_StartMinute);
+   int endHour=(int)PilotJsonNumber(json,"EndHour",BT_EndHour);
+   int endMinute=(int)PilotJsonNumber(json,"EndMinute",BT_EndMinute);
+   if(gridDistance<0||gridDistance>1000000||maxLevels<1||maxLevels>10000||
+      startLot<=0||startLot>1000||lotMultiplier<=0||lotMultiplier>100||
+      magic>2147483647||minBalance<0.01||minBalance>1e12||basketTP<0||basketTP>1e12||
+      basketSL<0||basketSL>1e12||target<0||target>1e12||trailingStart<0||trailingStart>1e12||
+      trailingStep<0||trailingStep>1e12||rate<0.0001||rate>1e9||currency<0||currency>2||
+      startHour<0||startHour>23||startMinute<0||startMinute>59||endHour<0||endHour>23||endMinute<0||endMinute>59)
+      return false;
+   if(magic!=BT_MagicNumber&&(PositionsTotal()>0||OrdersTotal()>0))
+   {
+      Print("MT5 Pilot: Magic Number tidak dapat diubah selama masih ada posisi atau order aktif.");
+      return false;
+   }
+   BT_GridDistance=gridDistance; BT_MaxLevels=maxLevels; BT_StartLot=startLot;
+   BT_LotMultiplier=lotMultiplier; BT_MinBalanceUSD=minBalance;
+   BT_BasketTP_USD=basketTP; BT_BasketSL_USD=basketSL; BT_TargetProfitUSD=target;
+   BT_UseTrailing=useTrailing; BT_TrailingStartUSD=trailingStart; BT_TrailingStepUSD=trailingStep;
+   BT_USDIDRRate=rate; BT_MagicNumber=magic; BT_UseTimer=useTimer;
+   BT_StartHour=startHour; BT_StartMinute=startMinute; BT_EndHour=endHour; BT_EndMinute=endMinute;
+   CurrentCurrencyMode=currency; InpUsdToIdr=BT_USDIDRRate;
+   trade.SetExpertMagicNumber(BT_MagicNumber);
    EnforceMinimumBalanceLock(); PilotSaveConfigState(); RefreshDashboardUI(); return true;
 }
 bool PilotAck(const string commandId,const string status,const string message)

@@ -66,6 +66,20 @@ int            PilotPollingIntervalMs = 1000;
 uint           LastPilotTelemetryAt = 0;
 uint           LastPilotPollAt = 0;
 int            LastPilotLatencyMs = 0;
+string         HTTradeComment = "HedgingTrap";
+ulong          HTMagicNumber = 888123;
+int            HTInitialPendingDistance = 250;
+double         HTStartLot = 0.01;
+double         HTLotMultiplier = 2.5;
+int            HTHedgingDistance = 2500;
+int            HTTrailingAwal = 1000;
+int            HTTrailingAwalLock = 5000;
+int            HTTrailingHedging = 1000;
+int            HTTrailingHedgingLock = 500;
+double         HTBasketSL_USD = 10000;
+double         HTTargetProfitUSD = 0;
+double         HTMinimumAutoBalanceUSD = 10.0;
+double         HTUSDIDRRate = 18000;
 double         PilotMaxFloatBuy = 0.0;
 double         PilotMaxFloatSell = 0.0;
 double         PilotMaxDrawdownBuy = 0.0;
@@ -123,6 +137,11 @@ bool PilotAutoBalanceAllows(string &reason);
 bool PilotTryEnableAuto(string &reason);
 void PilotEnforceAutoBalance();
 double MinimumAutoBalanceAccountUnits();
+string PilotConfigJson();
+string PilotConfigStateFile();
+void PilotSaveConfigState();
+void PilotRestoreConfigState();
+bool PilotApplyConfig(const string json);
 bool PilotOpenMarketOrder(const bool isBuy, string &result);
 bool PilotClosePositions(const int direction, string &result);
 void PilotResetStatistics();
@@ -145,7 +164,21 @@ void CheckFillingMode()
 //+------------------------------------------------------------------+
 int OnInit()
 {
-   trade.SetExpertMagicNumber(InpMagicNumber);
+   HTTradeComment = InpTradeComment;
+   HTMagicNumber = InpMagicNumber;
+   HTInitialPendingDistance = InpInitialPendingDistance;
+   HTStartLot = InpStartLot;
+   HTLotMultiplier = InpLotMultiplier;
+   HTHedgingDistance = InpHedgingDistance;
+   HTTrailingAwal = InpTrailingAwal;
+   HTTrailingAwalLock = InpTrailingAwalLock;
+   HTTrailingHedging = InpTrailingHedging;
+   HTTrailingHedgingLock = InpTrailingHedgingLock;
+   HTBasketSL_USD = InpBasketSL_USD;
+   HTTargetProfitUSD = InpTargetProfitUSD;
+   HTMinimumAutoBalanceUSD = InpMinimumAutoBalanceUSD;
+   HTUSDIDRRate = InpUSDIDRRate;
+   trade.SetExpertMagicNumber(HTMagicNumber);
    CheckFillingMode();
    
    MqlDateTime dt;
@@ -157,12 +190,12 @@ int OnInit()
    isTargetHitStatus = false;
    targetHitDay = -1;
    
-   // Default UI selalu IDR saat EA pertama kali load
-   CurrentCurrencyMode = 2;
-   
-   InpUsdToIdr = InpUSDIDRRate;
+   CurrentCurrencyMode = (int)InpDisplayCurrency;
+   InpUsdToIdr = HTUSDIDRRate;
 
    PilotRemoteActive = EnablePilotRemote && EAConnectionToken != "" && !MQLInfoInteger(MQL_TESTER);
+   PilotRestoreConfigState();
+   trade.SetExpertMagicNumber(HTMagicNumber);
    PilotModeSynced = !PilotRemoteActive;
    isAutoTradingActive = false; // Mode remote menunggu server; mode lokal harus lolos guard saldo minimum.
    if(!PilotRemoteActive)
@@ -276,8 +309,8 @@ void CheckBasketTargets()
    string accCurrency = AccountInfoString(ACCOUNT_CURRENCY);
    bool isCent = IsCentAccount();
 
-   double targetLimit = InpTargetProfitUSD;
-   double slLimit     = InpBasketSL_USD;
+   double targetLimit = HTTargetProfitUSD;
+   double slLimit     = HTBasketSL_USD;
 
    if(isCent && StringFind(accCurrency, "USD") >= 0)
    {
@@ -291,7 +324,7 @@ void CheckBasketTargets()
    }
 
    // 1. Eksekusi Target Profit Harian
-   if(InpTargetProfitUSD > 0 && totalDailyProfit >= targetLimit)
+   if(HTTargetProfitUSD > 0 && totalDailyProfit >= targetLimit)
    {
       isTargetHitStatus = true;
       MqlDateTime dt;
@@ -302,7 +335,7 @@ void CheckBasketTargets()
    }
 
    // 2. Eksekusi Basket Stop Loss
-   if(InpBasketSL_USD > 0 && openProfitBase <= -MathAbs(slLimit))
+   if(HTBasketSL_USD > 0 && openProfitBase <= -MathAbs(slLimit))
    {
       CloseAllAndReset();
       return;
@@ -324,13 +357,13 @@ void CheckVirtualInitialTrigger()
 
    if(virtualBuyTriggerPrice == 0.0 || virtualSellTriggerPrice == 0.0)
    {
-      virtualBuyTriggerPrice  = NormalizeDouble(ask + InpInitialPendingDistance * point, _Digits);
-      virtualSellTriggerPrice = NormalizeDouble(bid - InpInitialPendingDistance * point, _Digits);
+      virtualBuyTriggerPrice  = NormalizeDouble(ask + HTInitialPendingDistance * point, _Digits);
+      virtualSellTriggerPrice = NormalizeDouble(bid - HTInitialPendingDistance * point, _Digits);
    }
 
    if(ask >= virtualBuyTriggerPrice)
    {
-      if(trade.Buy(InpStartLot, _Symbol, ask, 0, 0, InpTradeComment))
+      if(trade.Buy(HTStartLot, _Symbol, ask, 0, 0, HTTradeComment))
       {
          virtualBuyTriggerPrice  = 0.0;
          virtualSellTriggerPrice = 0.0;
@@ -338,7 +371,7 @@ void CheckVirtualInitialTrigger()
    }
    else if(bid <= virtualSellTriggerPrice)
    {
-      if(trade.Sell(InpStartLot, _Symbol, bid, 0, 0, InpTradeComment))
+      if(trade.Sell(HTStartLot, _Symbol, bid, 0, 0, HTTradeComment))
       {
          virtualBuyTriggerPrice  = 0.0;
          virtualSellTriggerPrice = 0.0;
@@ -371,13 +404,13 @@ void ManageVirtualHedging()
    int buyCount            = 0;
    int sellCount           = 0;
    
-   double lastActiveLot    = InpStartLot;
+   double lastActiveLot    = HTStartLot;
    datetime latestTime     = 0;
 
    for(int i = PositionsTotal() - 1; i >= 0; i--)
    {
       ulong ticket = PositionGetTicket(i);
-      if(ticket > 0 && PositionGetString(POSITION_SYMBOL) == _Symbol && PositionGetInteger(POSITION_MAGIC) == InpMagicNumber)
+      if(ticket > 0 && PositionGetString(POSITION_SYMBOL) == _Symbol && PositionGetInteger(POSITION_MAGIC) == HTMagicNumber)
       {
          double openPrice = PositionGetDouble(POSITION_PRICE_OPEN);
          double vol       = PositionGetDouble(POSITION_VOLUME);
@@ -407,35 +440,35 @@ void ManageVirtualHedging()
       }
    }
 
-   double nextLot = NormalizeDouble(lastActiveLot * InpLotMultiplier, 2);
+   double nextLot = NormalizeDouble(lastActiveLot * HTLotMultiplier, 2);
 
    if(totalBuyVol > totalSellVol)
    {
-      virtualHedgingTriggerPrice = NormalizeDouble(lowestBuyPrice - InpHedgingDistance * point, _Digits);
+      virtualHedgingTriggerPrice = NormalizeDouble(lowestBuyPrice - HTHedgingDistance * point, _Digits);
       if(bid <= virtualHedgingTriggerPrice)
       {
-         trade.Sell(nextLot, _Symbol, bid, 0, 0, InpTradeComment);
+         trade.Sell(nextLot, _Symbol, bid, 0, 0, HTTradeComment);
          virtualHedgingTriggerPrice = 0.0;
       }
    }
    else if(totalSellVol > totalBuyVol)
    {
-      virtualHedgingTriggerPrice = NormalizeDouble(highestSellPrice + InpHedgingDistance * point, _Digits);
+      virtualHedgingTriggerPrice = NormalizeDouble(highestSellPrice + HTHedgingDistance * point, _Digits);
       if(ask >= virtualHedgingTriggerPrice)
       {
-         trade.Buy(nextLot, _Symbol, ask, 0, 0, InpTradeComment);
+         trade.Buy(nextLot, _Symbol, ask, 0, 0, HTTradeComment);
          virtualHedgingTriggerPrice = 0.0;
       }
    }
    else if(buyCount > 0 && sellCount > 0 && totalBuyVol == totalSellVol)
    {
-      if(bid < lowestBuyPrice - InpHedgingDistance * point)
+      if(bid < lowestBuyPrice - HTHedgingDistance * point)
       {
-         trade.Sell(nextLot, _Symbol, bid, 0, 0, InpTradeComment);
+         trade.Sell(nextLot, _Symbol, bid, 0, 0, HTTradeComment);
       }
-      else if(ask > highestSellPrice + InpHedgingDistance * point)
+      else if(ask > highestSellPrice + HTHedgingDistance * point)
       {
-         trade.Buy(nextLot, _Symbol, ask, 0, 0, InpTradeComment);
+         trade.Buy(nextLot, _Symbol, ask, 0, 0, HTTradeComment);
       }
    }
 }
@@ -463,7 +496,7 @@ void ManageVirtualTrailingLock()
    for(int i = PositionsTotal() - 1; i >= 0; i--)
    {
       ulong ticket = PositionGetTicket(i);
-      if(ticket > 0 && PositionGetString(POSITION_SYMBOL) == _Symbol && PositionGetInteger(POSITION_MAGIC) == InpMagicNumber)
+      if(ticket > 0 && PositionGetString(POSITION_SYMBOL) == _Symbol && PositionGetInteger(POSITION_MAGIC) == HTMagicNumber)
       {
          double openPrice = PositionGetDouble(POSITION_PRICE_OPEN);
          double vol       = PositionGetDouble(POSITION_VOLUME);
@@ -526,8 +559,8 @@ void ManageVirtualTrailingLock()
 
    if(!hasHedging)
    {
-      double triggerDist = InpTrailingAwal * point;
-      double lockDist    = InpTrailingAwalLock * point;
+      double triggerDist = HTTrailingAwal * point;
+      double lockDist    = HTTrailingAwalLock * point;
 
       if(latestType == POSITION_TYPE_BUY)
       {
@@ -556,8 +589,8 @@ void ManageVirtualTrailingLock()
    }
    else
    {
-      double triggerDist = InpTrailingHedging * point;
-      double lockDist    = InpTrailingHedgingLock * point;
+      double triggerDist = HTTrailingHedging * point;
+      double lockDist    = HTTrailingHedgingLock * point;
 
       if(isNetBuy)
       {
@@ -706,7 +739,7 @@ void CloseAllAndReset()
    for (int i = PositionsTotal() - 1; i >= 0; i--)
    {
       ulong ticket = PositionGetTicket(i);
-      if (ticket > 0 && PositionGetString(POSITION_SYMBOL) == _Symbol && PositionGetInteger(POSITION_MAGIC) == InpMagicNumber)
+      if (ticket > 0 && PositionGetString(POSITION_SYMBOL) == _Symbol && PositionGetInteger(POSITION_MAGIC) == HTMagicNumber)
       {
          ClosePositionBulk(ticket); // Eksekusi serentak
       }
@@ -723,7 +756,7 @@ void ClosePositionsByDirection(ENUM_POSITION_TYPE posType)
    for (int i = PositionsTotal() - 1; i >= 0; i--)
    {
       ulong ticket = PositionGetTicket(i);
-      if (ticket > 0 && PositionGetString(POSITION_SYMBOL) == _Symbol && PositionGetInteger(POSITION_MAGIC) == InpMagicNumber)
+      if (ticket > 0 && PositionGetString(POSITION_SYMBOL) == _Symbol && PositionGetInteger(POSITION_MAGIC) == HTMagicNumber)
       {
          if(PositionGetInteger(POSITION_TYPE) == posType)
          {
@@ -833,7 +866,7 @@ double GetTotalPositionsProfitInBase()
    for (int i = PositionsTotal() - 1; i >= 0; i--)
    {
       ulong ticket = PositionGetTicket(i);
-      if (ticket > 0 && PositionGetString(POSITION_SYMBOL) == _Symbol && PositionGetInteger(POSITION_MAGIC) == InpMagicNumber)
+      if (ticket > 0 && PositionGetString(POSITION_SYMBOL) == _Symbol && PositionGetInteger(POSITION_MAGIC) == HTMagicNumber)
       {
          rawProfit += PositionGetDouble(POSITION_PROFIT) + PositionGetDouble(POSITION_SWAP); 
       }
@@ -853,7 +886,7 @@ double GetClosedProfitInBase()
       if(dealTicket > 0)
       {
          if(HistoryDealGetString(dealTicket, DEAL_SYMBOL) == _Symbol &&
-            HistoryDealGetInteger(dealTicket, DEAL_MAGIC) == InpMagicNumber)
+            HistoryDealGetInteger(dealTicket, DEAL_MAGIC) == HTMagicNumber)
          {
             long entry = HistoryDealGetInteger(dealTicket, DEAL_ENTRY);
             if(entry == DEAL_ENTRY_OUT || entry == DEAL_ENTRY_INOUT || entry == DEAL_ENTRY_OUT_BY)
@@ -874,7 +907,7 @@ int GetActivePositionCount()
    for (int i = PositionsTotal() - 1; i >= 0; i--)
    {
       ulong ticket = PositionGetTicket(i);
-      if (ticket > 0 && PositionGetString(POSITION_SYMBOL) == _Symbol && PositionGetInteger(POSITION_MAGIC) == InpMagicNumber) count++;
+      if (ticket > 0 && PositionGetString(POSITION_SYMBOL) == _Symbol && PositionGetInteger(POSITION_MAGIC) == HTMagicNumber) count++;
    }
    return count;
 }
@@ -1087,19 +1120,19 @@ void PilotEnforceAutoBalance()
 
 double MinimumAutoBalanceAccountUnits()
 {
-   if(!MathIsValidNumber(InpMinimumAutoBalanceUSD) ||
-      InpMinimumAutoBalanceUSD < 0.01 || InpMinimumAutoBalanceUSD > 1e12)
+   if(!MathIsValidNumber(HTMinimumAutoBalanceUSD) ||
+      HTMinimumAutoBalanceUSD < 0.01 || HTMinimumAutoBalanceUSD > 1e12)
       return 0.0;
 
    string currency = AccountInfoString(ACCOUNT_CURRENCY);
    StringToUpper(currency);
    if(currency == "USD")
-      return IsCentAccount() ? 0.0 : InpMinimumAutoBalanceUSD;
+      return IsCentAccount() ? 0.0 : HTMinimumAutoBalanceUSD;
    if(StringFind(currency, "USC") >= 0 || StringFind(currency, "CENT") >= 0)
-      return InpMinimumAutoBalanceUSD * 100.0;
+      return HTMinimumAutoBalanceUSD * 100.0;
    if(currency == "IDC" && IsCentAccount() &&
-      MathIsValidNumber(InpUSDIDRRate) && InpUSDIDRRate > 0.0)
-      return InpMinimumAutoBalanceUSD * InpUSDIDRRate * 100.0;
+      MathIsValidNumber(HTUSDIDRRate) && HTUSDIDRRate > 0.0)
+      return HTMinimumAutoBalanceUSD * HTUSDIDRRate * 100.0;
    return 0.0;
 }
 
@@ -1196,6 +1229,86 @@ bool PilotJsonBool(const string json, const string key, const bool fallback)
    return fallback;
 }
 
+string PilotConfigJson()
+{
+   return "{\"TradeComment\":\"" + PilotJsonEscape(HTTradeComment) + "\",\"MagicNumber\":" + IntegerToString((int)HTMagicNumber) +
+      ",\"InitialPendingDistance\":" + IntegerToString(HTInitialPendingDistance) +
+      ",\"StartLot\":" + DoubleToString(HTStartLot, 8) +
+      ",\"LotMultiplier\":" + DoubleToString(HTLotMultiplier, 8) +
+      ",\"HedgingDistance\":" + IntegerToString(HTHedgingDistance) +
+      ",\"TrailingAwal\":" + IntegerToString(HTTrailingAwal) +
+      ",\"TrailingAwalLock\":" + IntegerToString(HTTrailingAwalLock) +
+      ",\"TrailingHedging\":" + IntegerToString(HTTrailingHedging) +
+      ",\"TrailingHedgingLock\":" + IntegerToString(HTTrailingHedgingLock) +
+      ",\"BasketSL_USD\":" + DoubleToString(HTBasketSL_USD, 8) +
+      ",\"TargetProfitUSD\":" + DoubleToString(HTTargetProfitUSD, 8) +
+      ",\"MinimumAutoBalanceUSD\":" + DoubleToString(HTMinimumAutoBalanceUSD, 2) +
+      ",\"DisplayCurrency\":" + IntegerToString(CurrentCurrencyMode) +
+      ",\"USDIDRRate\":" + DoubleToString(HTUSDIDRRate, 8) + "}";
+}
+string PilotConfigStateFile()
+{
+   string suffix = StringSubstr(EAConnectionToken, MathMax(0, StringLen(EAConnectionToken) - 8));
+   if(suffix == "") suffix = "LOCAL";
+   return "HedgingTrapPilot_" + IntegerToString((long)AccountInfoInteger(ACCOUNT_LOGIN)) + "_" + suffix + ".json";
+}
+void PilotSaveConfigState()
+{
+   if(!PilotRemoteActive || MQLInfoInteger(MQL_TESTER)) return;
+   int handle = FileOpen(PilotConfigStateFile(), FILE_WRITE | FILE_TXT | FILE_ANSI | FILE_COMMON);
+   if(handle == INVALID_HANDLE) return;
+   FileWriteString(handle, PilotConfigJson()); FileFlush(handle); FileClose(handle);
+}
+void PilotRestoreConfigState()
+{
+   if(!PilotRemoteActive || MQLInfoInteger(MQL_TESTER)) return;
+   int handle = FileOpen(PilotConfigStateFile(), FILE_READ | FILE_TXT | FILE_ANSI | FILE_COMMON);
+   if(handle == INVALID_HANDLE) return;
+   string state = FileReadString(handle); FileClose(handle);
+   if(state != "") PilotApplyConfig(state);
+}
+bool PilotApplyConfig(const string json)
+{
+   string comment = PilotJsonString(json, "TradeComment");
+   if(comment == "") comment = HTTradeComment;
+   ulong magic = (ulong)PilotJsonNumber(json, "MagicNumber", HTMagicNumber);
+   int initialDistance = (int)PilotJsonNumber(json, "InitialPendingDistance", HTInitialPendingDistance);
+   double startLot = PilotJsonNumber(json, "StartLot", HTStartLot);
+   double multiplier = PilotJsonNumber(json, "LotMultiplier", HTLotMultiplier);
+   int hedgeDistance = (int)PilotJsonNumber(json, "HedgingDistance", HTHedgingDistance);
+   int trailingStart = (int)PilotJsonNumber(json, "TrailingAwal", HTTrailingAwal);
+   int trailingStartLock = (int)PilotJsonNumber(json, "TrailingAwalLock", HTTrailingAwalLock);
+   int trailingHedge = (int)PilotJsonNumber(json, "TrailingHedging", HTTrailingHedging);
+   int trailingHedgeLock = (int)PilotJsonNumber(json, "TrailingHedgingLock", HTTrailingHedgingLock);
+   double basketSL = PilotJsonNumber(json, "BasketSL_USD", HTBasketSL_USD);
+   double target = PilotJsonNumber(json, "TargetProfitUSD", HTTargetProfitUSD);
+   double minBalance = PilotJsonNumber(json, "MinimumAutoBalanceUSD", HTMinimumAutoBalanceUSD);
+   int displayCurrency = (int)PilotJsonNumber(json, "DisplayCurrency", CurrentCurrencyMode);
+   double rate = PilotJsonNumber(json, "USDIDRRate", HTUSDIDRRate);
+   if(StringLen(comment) < 1 || StringLen(comment) > 64 || magic > 2147483647 ||
+      initialDistance < 0 || initialDistance > 1000000 || startLot < 0.000001 || startLot > 1000 ||
+      multiplier < 0.000001 || multiplier > 100 || hedgeDistance < 0 || hedgeDistance > 1000000 ||
+      trailingStart < 0 || trailingStart > 1000000 || trailingStartLock < 0 || trailingStartLock > 1000000 ||
+      trailingHedge < 0 || trailingHedge > 1000000 || trailingHedgeLock < 0 || trailingHedgeLock > 1000000 ||
+      basketSL < 0 || basketSL > 1e12 || target < 0 || target > 1e12 ||
+      minBalance < 0.01 || minBalance > 1e12 || displayCurrency < 0 || displayCurrency > 2 || rate < 0.0001 || rate > 1e9)
+      return false;
+   if(magic != HTMagicNumber && (PositionsTotal() > 0 || OrdersTotal() > 0)) {
+      Print("MT5 Pilot: Magic Number tidak dapat diubah selama masih ada posisi atau order aktif.");
+      return false;
+   }
+   HTTradeComment = comment; HTMagicNumber = magic; HTInitialPendingDistance = initialDistance;
+   HTStartLot = startLot; HTLotMultiplier = multiplier; HTHedgingDistance = hedgeDistance;
+   HTTrailingAwal = trailingStart; HTTrailingAwalLock = trailingStartLock;
+   HTTrailingHedging = trailingHedge; HTTrailingHedgingLock = trailingHedgeLock;
+   HTBasketSL_USD = basketSL; HTTargetProfitUSD = target;
+   HTMinimumAutoBalanceUSD = minBalance; CurrentCurrencyMode = displayCurrency;
+   HTUSDIDRRate = rate; InpUsdToIdr = rate;
+   trade.SetExpertMagicNumber(HTMagicNumber);
+   PilotSaveConfigState(); RefreshDashboardUI();
+   return true;
+}
+
 bool PilotAck(const string commandId, const string status, const string message)
 {
    string response = "";
@@ -1212,15 +1325,15 @@ bool PilotOpenMarketOrder(const bool isBuy, string &result)
    double minVolume = SymbolInfoDouble(_Symbol, SYMBOL_VOLUME_MIN);
    double maxVolume = SymbolInfoDouble(_Symbol, SYMBOL_VOLUME_MAX);
    if(step <= 0.0) step = 0.01;
-   double volume = MathFloor(InpStartLot / step + 1e-8) * step;
+   double volume = MathFloor(HTStartLot / step + 1e-8) * step;
    volume = MathMin(volume, maxVolume);
    volume = NormalizeDouble(volume, 8);
    if(volume < minVolume) {
-      result = StringFormat("Lot awal %.4f lebih kecil dari minimum broker %.4f.", InpStartLot, minVolume);
+      result = StringFormat("Lot awal %.4f lebih kecil dari minimum broker %.4f.", HTStartLot, minVolume);
       return false;
    }
    trade.SetAsyncMode(false);
-   bool sent = isBuy ? trade.Buy(volume, _Symbol, 0, 0, 0, InpTradeComment) : trade.Sell(volume, _Symbol, 0, 0, 0, InpTradeComment);
+   bool sent = isBuy ? trade.Buy(volume, _Symbol, 0, 0, 0, HTTradeComment) : trade.Sell(volume, _Symbol, 0, 0, 0, HTTradeComment);
    uint code = trade.ResultRetcode();
    bool ok = sent && (code == TRADE_RETCODE_DONE || code == TRADE_RETCODE_PLACED);
    result = ok ? StringFormat("Order %s dikirim dengan lot %.4f.", isBuy ? "BUY" : "SELL", volume) :
@@ -1236,7 +1349,7 @@ bool PilotClosePositions(const int direction, string &result)
    for(int i = PositionsTotal() - 1; i >= 0; i--) {
       ulong ticket = PositionGetTicket(i);
       if(ticket == 0 || !PositionSelectByTicket(ticket)) continue;
-      if(PositionGetString(POSITION_SYMBOL) != _Symbol || (ulong)PositionGetInteger(POSITION_MAGIC) != InpMagicNumber) continue;
+      if(PositionGetString(POSITION_SYMBOL) != _Symbol || (ulong)PositionGetInteger(POSITION_MAGIC) != HTMagicNumber) continue;
       long type = PositionGetInteger(POSITION_TYPE);
       if(direction >= 0 && type != direction) continue;
       bool sent = trade.PositionClose(ticket);
@@ -1271,7 +1384,7 @@ void PilotSendTelemetry()
    for(int i = PositionsTotal() - 1; i >= 0; i--) {
       ulong ticket = PositionGetTicket(i);
       if(ticket == 0 || !PositionSelectByTicket(ticket)) continue;
-      if(PositionGetString(POSITION_SYMBOL) != _Symbol || (ulong)PositionGetInteger(POSITION_MAGIC) != InpMagicNumber) continue;
+      if(PositionGetString(POSITION_SYMBOL) != _Symbol || (ulong)PositionGetInteger(POSITION_MAGIC) != HTMagicNumber) continue;
       double value = PositionGetDouble(POSITION_PROFIT) + PositionGetDouble(POSITION_SWAP);
       if(PositionGetInteger(POSITION_TYPE) == POSITION_TYPE_BUY) buyFloat += value;
       else sellFloat += value;
@@ -1286,7 +1399,7 @@ void PilotSendTelemetry()
    string currency = AccountInfoString(ACCOUNT_CURRENCY);
    StringToUpper(currency);
    if(StringLen(currency) < 3 || StringLen(currency) > 8) currency = "USD";
-   double rate = MathMax(InpUSDIDRRate, 0.0001);
+   double rate = MathMax(HTUSDIDRRate, 0.0001);
    string mode = isAutoTradingActive ? "auto" : "manual";
    string displayCurrency = CurrentCurrencyMode == 1 ? "CENT" : (CurrentCurrencyMode == 2 ? "IDR" : "USD");
    string body = "{\"accountName\":\"" + PilotJsonEscape(AccountInfoString(ACCOUNT_NAME)) +
@@ -1296,11 +1409,11 @@ void PilotSendTelemetry()
       ",\"equity\":" + DoubleToString(AccountInfoDouble(ACCOUNT_EQUITY), 2) +
       ",\"maxDdBuy\":" + DoubleToString(PilotMaxDrawdownBuy, 2) +
       ",\"maxDdSell\":" + DoubleToString(PilotMaxDrawdownSell, 2) +
-      ",\"basketSlSet\":" + DoubleToString(InpBasketSL_USD, 2) +
-      ",\"basketSlType\":\"money\",\"dailyTargetSet\":" + DoubleToString(InpTargetProfitUSD, 2) +
-      ",\"basketTpSet\":" + DoubleToString(InpTargetProfitUSD, 2) +
+      ",\"basketSlSet\":" + DoubleToString(HTBasketSL_USD, 2) +
+      ",\"basketSlType\":\"money\",\"dailyTargetSet\":" + DoubleToString(HTTargetProfitUSD, 2) +
+      ",\"basketTpSet\":" + DoubleToString(HTTargetProfitUSD, 2) +
       ",\"minimumBalanceSet\":" + DoubleToString(MinimumAutoBalanceAccountUnits(), 2) +
-      ",\"minimumBalanceUsdSet\":" + DoubleToString(InpMinimumAutoBalanceUSD, 2) +
+      ",\"minimumBalanceUsdSet\":" + DoubleToString(HTMinimumAutoBalanceUSD, 2) +
       ",\"maxFloatBuy\":" + DoubleToString(PilotMaxFloatBuy, 2) +
       ",\"maxFloatSell\":" + DoubleToString(PilotMaxFloatSell, 2) +
       ",\"runningFloat\":" + DoubleToString(floating, 2) +
@@ -1311,7 +1424,8 @@ void PilotSendTelemetry()
       ",\"running\":" + (isAutoTradingActive && !isTargetHitStatus ? "true" : "false") +
       ",\"isCentAccount\":" + (IsCentAccount() ? "true" : "false") +
       ",\"displayCurrency\":\"" + displayCurrency + "\",\"displayRate\":" + DoubleToString(rate, 4) +
-      ",\"eaMode\":\"" + mode + "\",\"currency\":\"" + currency + "\",\"latencyMs\":" + IntegerToString(LastPilotLatencyMs) + "}";
+      ",\"eaMode\":\"" + mode + "\",\"currency\":\"" + currency + "\",\"latencyMs\":" + IntegerToString(LastPilotLatencyMs) +
+      ",\"eaConfig\":" + PilotConfigJson() + "}";
    string response = "";
    uint started = GetTickCount();
    int code = PilotHttp("POST", "/telemetry", body, response);
@@ -1395,7 +1509,9 @@ void PilotPollCommands()
       success = true;
       result = "Statistik profit dan state HedgingTrap direset.";
    } else if(action == "config") {
-      result = "Konfigurasi strategi HedgingTrap tidak dapat diubah melalui editor Fast-Grid; ubah input di MT5.";
+      string payload = PilotJsonObject(response, "payload");
+      success = payload != "" && PilotApplyConfig(payload);
+      result = success ? "Konfigurasi remote HedgingTrap diterapkan." : "Payload konfigurasi HedgingTrap tidak valid atau tidak dapat diterapkan.";
    } else result = "Aksi tidak dikenal; tidak ada order dikirim.";
    RefreshDashboardUI();
    bool ackConfirmed = PilotAck(commandId, success ? "succeeded" : "failed", result);
@@ -1414,8 +1530,8 @@ void RefreshDashboardUI()
 
    UpdateCurrencyButtonsUI();
 
-   string slText = "SL: " + (InpBasketSL_USD > 0 ? FormatCurrency(InpBasketSL_USD) : "DISABLED");
-   string tpText = "Target Harian: " + (InpTargetProfitUSD > 0 ? FormatCurrency(InpTargetProfitUSD) : "DISABLED");
+   string slText = "SL: " + (HTBasketSL_USD > 0 ? FormatCurrency(HTBasketSL_USD) : "DISABLED");
+   string tpText = "Target Harian: " + (HTTargetProfitUSD > 0 ? FormatCurrency(HTTargetProfitUSD) : "DISABLED");
 
    ObjectSetString(0, UIPrefix + "BasketSLSet", OBJPROP_TEXT, slText);
    ObjectSetString(0, UIPrefix + "TargetProfitSet", OBJPROP_TEXT, tpText);
@@ -1447,7 +1563,7 @@ void RefreshDashboardUI()
       for(int i = PositionsTotal() - 1; i >= 0; i--)
       {
          ulong ticket = PositionGetTicket(i);
-         if(ticket > 0 && PositionGetString(POSITION_SYMBOL) == _Symbol && PositionGetInteger(POSITION_MAGIC) == InpMagicNumber)
+         if(ticket > 0 && PositionGetString(POSITION_SYMBOL) == _Symbol && PositionGetInteger(POSITION_MAGIC) == HTMagicNumber)
          {
             if(PositionGetInteger(POSITION_TYPE) == POSITION_TYPE_BUY) buyVol += PositionGetDouble(POSITION_VOLUME);
             else if(PositionGetInteger(POSITION_TYPE) == POSITION_TYPE_SELL) sellVol += PositionGetDouble(POSITION_VOLUME);

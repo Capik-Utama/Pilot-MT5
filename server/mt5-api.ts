@@ -20,6 +20,11 @@ import {
   hedgingTrapMinimumAutoBalance,
   MINIMUM_AUTO_BALANCE,
 } from "../shared/mt5-auto-safety";
+import {
+  isLegacyTrendConfig,
+  validateEaConfig,
+  type EaPanel,
+} from "../shared/mt5-ea-config";
 
 const ONLINE_WINDOW_MS = 20_000;
 const COMMAND_TTL_MS = 45_000;
@@ -29,81 +34,6 @@ const isSupportedInterval = (value: unknown): value is number =>
   Number.isInteger(value) &&
   SUPPORTED_INTERVAL_MS.has(value);
 const PENDING_STATUSES = ["queued", "delivered", "accepted"] as const;
-const actions = new Set([
-  "auto",
-  "manual",
-  "buy",
-  "sell",
-  "close_buy",
-  "close_sell",
-  "close_all",
-  "reset",
-]);
-const configKeys = new Set([
-  "ModePerdagangan",
-  "MataUangTampilan",
-  "KursUSD_IDR",
-  "MagicBeli",
-  "MagicJual",
-  "LotAwal",
-  "PenggandaLot",
-  "LotMaksimal",
-  "LangkahLayer",
-  "JarakGrid",
-  "JarakTrailingPending",
-  "JenisBatasRugi",
-  "BatasKerugian",
-  "JedaSetelahSLMenit",
-  "TargetHarian",
-  "SetelahTargetTercapai",
-  "ModeTrailing",
-  "MulaiTrailingPoin",
-  "KunciProfitPoin",
-  "LangkahTrailingPoin",
-  "MinimumAutoBalanceUSD",
-]);
-const configRanges: Record<string, readonly [number, number]> = {
-  ModePerdagangan: [0, 2],
-  MataUangTampilan: [0, 2],
-  KursUSD_IDR: [0.0001, 1e9],
-  MagicBeli: [0, 2147483647],
-  MagicJual: [0, 2147483647],
-  LotAwal: [0.000001, 1000],
-  PenggandaLot: [0.000001, 100],
-  LotMaksimal: [0.000001, 1000],
-  LangkahLayer: [1, 100000],
-  JarakGrid: [0, 1000000],
-  JarakTrailingPending: [0, 1000000],
-  JenisBatasRugi: [0, 1],
-  BatasKerugian: [0, 1e12],
-  JedaSetelahSLMenit: [0, 1000000],
-  TargetHarian: [0, 1e12],
-  SetelahTargetTercapai: [0, 1],
-  ModeTrailing: [0, 1],
-  MulaiTrailingPoin: [0, 1000000],
-  KunciProfitPoin: [0, 1000000],
-  LangkahTrailingPoin: [0, 1000000],
-  MinimumAutoBalanceUSD: [
-    MINIMUM_AUTO_BALANCE.min,
-    MINIMUM_AUTO_BALANCE.max,
-  ],
-};
-const integerConfigKeys = new Set([
-  "ModePerdagangan",
-  "MataUangTampilan",
-  "MagicBeli",
-  "MagicJual",
-  "LangkahLayer",
-  "JarakGrid",
-  "JarakTrailingPending",
-  "JenisBatasRugi",
-  "JedaSetelahSLMenit",
-  "SetelahTargetTercapai",
-  "ModeTrailing",
-  "MulaiTrailingPoin",
-  "KunciProfitPoin",
-  "LangkahTrailingPoin",
-]);
 type Obj = Record<string, any>;
 const normEmail = (s: string) => s.trim().toLowerCase();
 const hash = (s: string) => createHash("sha256").update(s).digest("hex");
@@ -114,49 +44,43 @@ const date = (v: unknown): Date | null => {
 };
 const finite = (v: unknown, min: number, max: number) =>
   typeof v === "number" && Number.isFinite(v) && v >= min && v <= max;
-const validConfig = (v: unknown) =>
-  !!v &&
-  typeof v === "object" &&
-  !Array.isArray(v) &&
-  Object.keys(v as Obj).length > 0 &&
-  Object.keys(v as Obj).length <= configKeys.size &&
-  Object.entries(v as Obj).every(
-    ([k, x]) => {
-      if (!configKeys.has(k) || typeof x !== "number" || !Number.isFinite(x))
-        return false;
-      const range = configRanges[k];
-      return (
-        x >= range[0] &&
-        x <= range[1] &&
-        (!integerConfigKeys.has(k) || Number.isInteger(x))
-      );
-    }
-  );
-const requiredEaConfigKeys = new Set(
-  [...configKeys].filter(key => key !== "MinimumAutoBalanceUSD")
-);
-const validEaConfig = (v: unknown) =>
-  validConfig(v) &&
-  [...requiredEaConfigKeys].every(key => Object.hasOwn(v as Obj, key));
-const panelFromEaConfig = (config: unknown) => {
+const actions = new Set([
+  "auto",
+  "manual",
+  "buy",
+  "sell",
+  "close_buy",
+  "close_sell",
+  "close_all",
+  "reset",
+]);
+const supportedPanels = new Set<EaPanel>([
+  "grid-by-capik",
+  "trend-by-capik",
+  "hedgingtrap",
+]);
+const normalizePanel = (value: unknown): EaPanel | null =>
+  typeof value === "string" && supportedPanels.has(value as EaPanel)
+    ? (value as EaPanel)
+    : null;
+const validConfig = (panel: EaPanel, value: unknown) =>
+  validateEaConfig(panel, value, false);
+const panelFromEaConfig = (config: unknown): EaPanel => {
   const value = config as Obj | null;
-  return value &&
-    value.MagicBeli === value.MagicJual &&
-    value.JarakTrailingPending === 0
-    ? "trend-by-capik"
-    : "grid-by-capik";
+  if (value && Object.hasOwn(value, "TradeComment")) return "hedgingtrap";
+  if (value && Object.hasOwn(value, "GridDistance")) return "trend-by-capik";
+  return isLegacyTrendConfig(config) ? "trend-by-capik" : "grid-by-capik";
 };
 const minimumAutoBalance = (config: unknown) => {
   const value = (config as Obj | null)?.MinimumAutoBalanceUSD;
-  return finite(
-    value,
-    MINIMUM_AUTO_BALANCE.min,
-    MINIMUM_AUTO_BALANCE.max
-  )
+  return finite(value, MINIMUM_AUTO_BALANCE.min, MINIMUM_AUTO_BALANCE.max)
     ? value
     : DEFAULT_MINIMUM_AUTO_BALANCE;
 };
-const autoBalanceError = (account: Obj, minimumBalance?: number): string | null => {
+const autoBalanceError = (
+  account: Obj,
+  minimumBalance?: number
+): string | null => {
   if (!account.telemetryReceived)
     return "AUTO requires balance telemetry before activation.";
   const lastSeen = date(account.lastSeenAt);
@@ -171,12 +95,12 @@ const autoBalanceError = (account: Obj, minimumBalance?: number): string | null 
           MINIMUM_AUTO_BALANCE.max
         )
         ? account.minimumBalanceSet
-        : hedgingTrapMinimumAutoBalance(
+        : (hedgingTrapMinimumAutoBalance(
             DEFAULT_MINIMUM_AUTO_BALANCE,
             account.currency,
             account.isCentAccount,
             account.displayRate
-          ) ?? 0
+          ) ?? 0)
       : minimumAutoBalance(account.eaConfig));
   const check = checkMinimumAutoBalance(
     account.balance,
@@ -274,7 +198,11 @@ export function registerMt5ApiRoutes(app: Express) {
         const email =
           typeof user.email === "string" ? normEmail(user.email) : "";
         if (!user.id || !email || !validEmail(email))
-          return fail(res, 403, "Verified Supabase account must provide a valid email.");
+          return fail(
+            res,
+            403,
+            "Verified Supabase account must provide a valid email."
+          );
         if (path === "/dashboard/profile" && req.method === "PATCH") {
           const existingAccess = await db
             .select({ id: pilotUserAccess.id })
@@ -282,7 +210,11 @@ export function registerMt5ApiRoutes(app: Express) {
             .where(eq(pilotUserAccess.userId, user.id))
             .limit(1);
           if (!existingAccess[0])
-            return fail(res, 403, "MT5 access has not been provisioned by the owner.");
+            return fail(
+              res,
+              403,
+              "MT5 access has not been provisioned by the owner."
+            );
           await db
             .update(users)
             .set({ email, updatedAt: new Date() })
@@ -314,14 +246,17 @@ export function registerMt5ApiRoutes(app: Express) {
             .where(eq(pilotUserAccess.accessRole, "owner"))
             .limit(1);
           if (!otherOwner) {
-            await db.insert(pilotUserAccess).values({
-              id: randomUUID(),
-              ownerId: user.id,
-              userId: user.id,
-              email,
-              accessRole: "owner",
-              createdAt: new Date(),
-            }).onConflictDoNothing();
+            await db
+              .insert(pilotUserAccess)
+              .values({
+                id: randomUUID(),
+                ownerId: user.id,
+                userId: user.id,
+                email,
+                accessRole: "owner",
+                createdAt: new Date(),
+              })
+              .onConflictDoNothing();
             access = (
               await db
                 .select()
@@ -351,9 +286,7 @@ export function registerMt5ApiRoutes(app: Express) {
           await db
             .select()
             .from(mt5Accounts)
-            .where(
-              and(eq(mt5Accounts.id, id), eq(mt5Accounts.ownerId, owner))
-            )
+            .where(and(eq(mt5Accounts.id, id), eq(mt5Accounts.ownerId, owner)))
             .limit(1)
         )[0];
 
@@ -367,7 +300,11 @@ export function registerMt5ApiRoutes(app: Express) {
           role: access.accessRole,
         });
       if (path === "/dashboard/my-password" && req.method === "PATCH")
-        return fail(res, 410, "Password management is handled by Supabase Auth.");
+        return fail(
+          res,
+          410,
+          "Password management is handled by Supabase Auth."
+        );
       if (path === "/dashboard/logs" && req.method === "GET") {
         const staffAccounts =
           access.accessRole === "staff"
@@ -459,8 +396,15 @@ export function registerMt5ApiRoutes(app: Express) {
           .where(eq(pilotUserAccountAccess.ownerId, user.id))
           .limit(2500);
         const profiles = rows.length
-          ? await db.select().from(users)
-              .where(inArray(users.id, rows.map(r => r.userId)))
+          ? await db
+              .select()
+              .from(users)
+              .where(
+                inArray(
+                  users.id,
+                  rows.map(r => r.userId)
+                )
+              )
               .limit(100)
           : [];
         const accts = await db
@@ -489,76 +433,253 @@ export function registerMt5ApiRoutes(app: Express) {
         });
       }
       if (path === "/dashboard/users" && req.method === "POST") {
-        if (!requireOwner()) return fail(res, 403, "Only the owner can invite users.");
-        const input = body(req), email = typeof input?.email === "string" ? normEmail(input.email) : "";
+        if (!requireOwner())
+          return fail(res, 403, "Only the owner can invite users.");
+        const input = body(req),
+          email =
+            typeof input?.email === "string" ? normEmail(input.email) : "";
         const role = input?.accessRole;
         const accountIds = input?.accountIds;
-        if (!email || !validEmail(email)) return fail(res, 400, "Enter a valid email address.");
-        if (role !== "staff" && role !== "read_only") return fail(res, 400, "Invalid access role.");
-        if (!Array.isArray(accountIds) || accountIds.length > 25 || accountIds.some(id => !asId(id)) || new Set(accountIds).size !== accountIds.length || (role === "staff" && accountIds.length < 1) || (role === "read_only" && accountIds.length))
+        if (!email || !validEmail(email))
+          return fail(res, 400, "Enter a valid email address.");
+        if (role !== "staff" && role !== "read_only")
+          return fail(res, 400, "Invalid access role.");
+        if (
+          !Array.isArray(accountIds) ||
+          accountIds.length > 25 ||
+          accountIds.some(id => !asId(id)) ||
+          new Set(accountIds).size !== accountIds.length ||
+          (role === "staff" && accountIds.length < 1) ||
+          (role === "read_only" && accountIds.length)
+        )
           return fail(res, 400, "Invalid account assignments.");
-        const validAccounts = accountIds.length ? await db.select({ id: mt5Accounts.id }).from(mt5Accounts).where(and(eq(mt5Accounts.ownerId, user.id), inArray(mt5Accounts.id, accountIds))).limit(25) : [];
-        if (validAccounts.length !== accountIds.length) return fail(res, 400, "One or more assigned accounts are invalid.");
+        const validAccounts = accountIds.length
+          ? await db
+              .select({ id: mt5Accounts.id })
+              .from(mt5Accounts)
+              .where(
+                and(
+                  eq(mt5Accounts.ownerId, user.id),
+                  inArray(mt5Accounts.id, accountIds)
+                )
+              )
+              .limit(25)
+          : [];
+        if (validAccounts.length !== accountIds.length)
+          return fail(res, 400, "One or more assigned accounts are invalid.");
         const admin = getSupabaseAdminClient();
         let createdUserId: string | null = null;
         try {
           const created = await admin.auth.admin.inviteUserByEmail(email, {
             redirectTo: process.env.FRONTEND_URL,
           });
-          if (created.error || !created.data.user) return fail(res, 409, "Unable to send invitation; check whether the email is already registered and Auth email delivery is configured.");
+          if (created.error || !created.data.user)
+            return fail(
+              res,
+              409,
+              "Unable to send invitation; check whether the email is already registered and Auth email delivery is configured."
+            );
           createdUserId = created.data.user.id;
           await upsertUserProfile({ id: createdUserId, email, name: null });
           await db.transaction(async (tx: any) => {
-            await tx.insert(pilotUserAccess).values({ id: randomUUID(), ownerId: user.id, userId: createdUserId, email, accessRole: role, createdAt: new Date() });
-            if (accountIds.length) await tx.insert(pilotUserAccountAccess).values(accountIds.map((accountId: string) => ({ id: randomUUID(), ownerId: user.id, userId: createdUserId, accountId, createdAt: new Date() })));
+            await tx.insert(pilotUserAccess).values({
+              id: randomUUID(),
+              ownerId: user.id,
+              userId: createdUserId,
+              email,
+              accessRole: role,
+              createdAt: new Date(),
+            });
+            if (accountIds.length)
+              await tx.insert(pilotUserAccountAccess).values(
+                accountIds.map((accountId: string) => ({
+                  id: randomUUID(),
+                  ownerId: user.id,
+                  userId: createdUserId,
+                  accountId,
+                  createdAt: new Date(),
+                }))
+              );
           });
           return json(res, 201, { ok: true, email, access_role: role });
         } catch {
-          if (createdUserId) { try { await admin.auth.admin.deleteUser(createdUserId); } catch { /* avoid exposing admin errors */ } }
-          return fail(res, 409, "Unable to grant access; verify the user and account details.");
+          if (createdUserId) {
+            try {
+              await admin.auth.admin.deleteUser(createdUserId);
+            } catch {
+              /* avoid exposing admin errors */
+            }
+          }
+          return fail(
+            res,
+            409,
+            "Unable to grant access; verify the user and account details."
+          );
         }
       }
-      const passwordMatch = path.match(/^\/dashboard\/users\/([^/]+)\/password$/);
+      const passwordMatch = path.match(
+        /^\/dashboard\/users\/([^/]+)\/password$/
+      );
       if (passwordMatch && req.method === "PATCH") {
-        if (!requireOwner()) return fail(res, 403, "Only the owner can manage users.");
+        if (!requireOwner())
+          return fail(res, 403, "Only the owner can manage users.");
         const email = normEmail(decodeURIComponent(passwordMatch[1]));
-        const target = (await db.select().from(pilotUserAccess).where(and(eq(pilotUserAccess.ownerId, user.id), eq(pilotUserAccess.email, email), inArray(pilotUserAccess.accessRole, ["staff", "read_only"]))).limit(1))[0];
+        const target = (
+          await db
+            .select()
+            .from(pilotUserAccess)
+            .where(
+              and(
+                eq(pilotUserAccess.ownerId, user.id),
+                eq(pilotUserAccess.email, email),
+                inArray(pilotUserAccess.accessRole, ["staff", "read_only"])
+              )
+            )
+            .limit(1)
+        )[0];
         if (!target) return fail(res, 404, "User not found.");
         const password = body(req)?.password;
-        try { const result = await getSupabaseAdminClient().auth.admin.updateUserById(target.userId, { password }); if (result.error) throw result.error; return json(res, 200, { ok: true }); }
-        catch { return fail(res, 400, "Unable to update password."); }
+        try {
+          const result =
+            await getSupabaseAdminClient().auth.admin.updateUserById(
+              target.userId,
+              { password }
+            );
+          if (result.error) throw result.error;
+          return json(res, 200, { ok: true });
+        } catch {
+          return fail(res, 400, "Unable to update password.");
+        }
       }
       const userMatch = path.match(/^\/dashboard\/users\/([^/]+)$/);
       if (userMatch && req.method === "PATCH") {
-        if (!requireOwner()) return fail(res, 403, "Only the owner can manage users.");
+        if (!requireOwner())
+          return fail(res, 403, "Only the owner can manage users.");
         const email = normEmail(decodeURIComponent(userMatch[1]));
-        const target = (await db.select().from(pilotUserAccess).where(and(eq(pilotUserAccess.ownerId, user.id), eq(pilotUserAccess.email, email), inArray(pilotUserAccess.accessRole, ["staff", "read_only"]))).limit(1))[0];
+        const target = (
+          await db
+            .select()
+            .from(pilotUserAccess)
+            .where(
+              and(
+                eq(pilotUserAccess.ownerId, user.id),
+                eq(pilotUserAccess.email, email),
+                inArray(pilotUserAccess.accessRole, ["staff", "read_only"])
+              )
+            )
+            .limit(1)
+        )[0];
         if (!target) return fail(res, 404, "User not found.");
-        const input = body(req), role = input?.accessRole, accountIds = input?.accountIds;
-        if (role !== "staff" && role !== "read_only") return fail(res, 400, "Invalid access role.");
-        if (!Array.isArray(accountIds) || accountIds.length > 25 || accountIds.some((id: unknown) => !asId(id)) || new Set(accountIds).size !== accountIds.length || (role === "staff" && accountIds.length < 1) || (role === "read_only" && accountIds.length)) return fail(res, 400, "Invalid account assignments.");
-        const validAccounts = accountIds.length ? await db.select({ id: mt5Accounts.id }).from(mt5Accounts).where(and(eq(mt5Accounts.ownerId, user.id), inArray(mt5Accounts.id, accountIds))).limit(25) : [];
-        if (validAccounts.length !== accountIds.length) return fail(res, 400, "One or more assigned accounts are invalid.");
-        try { await db.transaction(async (tx: any) => {
-          await tx.update(pilotUserAccess).set({ accessRole: role }).where(and(eq(pilotUserAccess.id, target.id), eq(pilotUserAccess.ownerId, user.id), eq(pilotUserAccess.userId, target.userId)));
-          await tx.delete(pilotUserAccountAccess).where(and(eq(pilotUserAccountAccess.ownerId, user.id), eq(pilotUserAccountAccess.userId, target.userId)));
-          if (accountIds.length) await tx.insert(pilotUserAccountAccess).values(accountIds.map((accountId: string) => ({ id: randomUUID(), ownerId: user.id, userId: target.userId, accountId, createdAt: new Date() })));
-        }); return json(res, 200, { ok: true }); } catch { return fail(res, 409, "Unable to update user access."); }
+        const input = body(req),
+          role = input?.accessRole,
+          accountIds = input?.accountIds;
+        if (role !== "staff" && role !== "read_only")
+          return fail(res, 400, "Invalid access role.");
+        if (
+          !Array.isArray(accountIds) ||
+          accountIds.length > 25 ||
+          accountIds.some((id: unknown) => !asId(id)) ||
+          new Set(accountIds).size !== accountIds.length ||
+          (role === "staff" && accountIds.length < 1) ||
+          (role === "read_only" && accountIds.length)
+        )
+          return fail(res, 400, "Invalid account assignments.");
+        const validAccounts = accountIds.length
+          ? await db
+              .select({ id: mt5Accounts.id })
+              .from(mt5Accounts)
+              .where(
+                and(
+                  eq(mt5Accounts.ownerId, user.id),
+                  inArray(mt5Accounts.id, accountIds)
+                )
+              )
+              .limit(25)
+          : [];
+        if (validAccounts.length !== accountIds.length)
+          return fail(res, 400, "One or more assigned accounts are invalid.");
+        try {
+          await db.transaction(async (tx: any) => {
+            await tx
+              .update(pilotUserAccess)
+              .set({ accessRole: role })
+              .where(
+                and(
+                  eq(pilotUserAccess.id, target.id),
+                  eq(pilotUserAccess.ownerId, user.id),
+                  eq(pilotUserAccess.userId, target.userId)
+                )
+              );
+            await tx
+              .delete(pilotUserAccountAccess)
+              .where(
+                and(
+                  eq(pilotUserAccountAccess.ownerId, user.id),
+                  eq(pilotUserAccountAccess.userId, target.userId)
+                )
+              );
+            if (accountIds.length)
+              await tx.insert(pilotUserAccountAccess).values(
+                accountIds.map((accountId: string) => ({
+                  id: randomUUID(),
+                  ownerId: user.id,
+                  userId: target.userId,
+                  accountId,
+                  createdAt: new Date(),
+                }))
+              );
+          });
+          return json(res, 200, { ok: true });
+        } catch {
+          return fail(res, 409, "Unable to update user access.");
+        }
       }
       if (userMatch && req.method === "DELETE") {
-        if (!requireOwner()) return fail(res, 403, "Only the owner can manage users.");
+        if (!requireOwner())
+          return fail(res, 403, "Only the owner can manage users.");
         const email = normEmail(decodeURIComponent(userMatch[1]));
-        const target = (await db.select().from(pilotUserAccess).where(and(eq(pilotUserAccess.ownerId, user.id), eq(pilotUserAccess.email, email), inArray(pilotUserAccess.accessRole, ["staff", "read_only"]))).limit(1))[0];
+        const target = (
+          await db
+            .select()
+            .from(pilotUserAccess)
+            .where(
+              and(
+                eq(pilotUserAccess.ownerId, user.id),
+                eq(pilotUserAccess.email, email),
+                inArray(pilotUserAccess.accessRole, ["staff", "read_only"])
+              )
+            )
+            .limit(1)
+        )[0];
         if (!target) return fail(res, 404, "User not found.");
         try {
           await db.transaction(async (tx: any) => {
-            await tx.delete(pilotUserAccountAccess).where(and(eq(pilotUserAccountAccess.ownerId, user.id), eq(pilotUserAccountAccess.userId, target.userId)));
-            await tx.delete(pilotUserAccess).where(and(eq(pilotUserAccess.ownerId, user.id), eq(pilotUserAccess.userId, target.userId)));
+            await tx
+              .delete(pilotUserAccountAccess)
+              .where(
+                and(
+                  eq(pilotUserAccountAccess.ownerId, user.id),
+                  eq(pilotUserAccountAccess.userId, target.userId)
+                )
+              );
+            await tx
+              .delete(pilotUserAccess)
+              .where(
+                and(
+                  eq(pilotUserAccess.ownerId, user.id),
+                  eq(pilotUserAccess.userId, target.userId)
+                )
+              );
           });
-          const removed = await getSupabaseAdminClient().auth.admin.deleteUser(target.userId);
-          if (removed.error) return fail(res, 409, "Unable to revoke user access.");
+          const removed = await getSupabaseAdminClient().auth.admin.deleteUser(
+            target.userId
+          );
+          if (removed.error)
+            return fail(res, 409, "Unable to revoke user access.");
           return json(res, 200, { ok: true });
-        } catch { return fail(res, 409, "Unable to revoke user access."); }
+        } catch {
+          return fail(res, 409, "Unable to revoke user access.");
+        }
       }
       if (path === "/dashboard/metrics" && req.method === "GET") {
         let allowed: string[] | null = null;
@@ -829,21 +950,30 @@ export function registerMt5ApiRoutes(app: Express) {
       if (config && req.method === "POST") {
         if (!requireOwner())
           return fail(res, 403, "Only the owner can configure accounts.");
-        const cfg = body(req)?.config;
-        if (!validConfig(cfg))
-          return fail(res, 400, "Invalid EA configuration.");
         const a = await ownAccount(config[1]);
         if (!a) return fail(res, 404, "Account not found.");
-        if (a.eaPanel === "hedgingtrap")
-          return fail(res, 409, "HedgingTrap strategy parameters are managed in MT5, not through the Fast-Grid configuration editor.");
+        const panel = normalizePanel(a.eaPanel) ?? "grid-by-capik";
+        const cfg = body(req)?.config;
+        if (!validConfig(panel, cfg))
+          return fail(res, 400, "Invalid EA configuration for this panel.");
         if (
           !a.lastSeenAt ||
           Date.now() - (date(a.lastSeenAt)?.getTime() || 0) > ONLINE_WINDOW_MS
         )
           return fail(res, 409, "EA offline or heartbeat expired.");
+        const configMinimum = minimumAutoBalance(cfg);
+        const accountUnitMinimum =
+          panel === "grid-by-capik"
+            ? configMinimum
+            : (hedgingTrapMinimumAutoBalance(
+                configMinimum,
+                a.currency,
+                a.isCentAccount,
+                a.displayRate
+              ) ?? 0);
         const restoreAuto =
           a.eaMode === "auto" &&
-          autoBalanceError(a, minimumAutoBalance(cfg)) === null;
+          autoBalanceError(a, accountUnitMinimum) === null;
         const created = await db
           .transaction(async (tx: any) => {
             const locked = await tx
@@ -998,6 +1128,13 @@ export function registerMt5ApiRoutes(app: Express) {
       if (!acct) return fail(res, 401, "Invalid EA token.");
       if (path === "/telemetry" && req.method === "POST") {
         const b = body(req);
+        const telemetryPanel =
+          normalizePanel(b?.eaPanel) ??
+          normalizePanel(acct.eaPanel) ??
+          "grid-by-capik";
+        const legacyTrendTelemetry =
+          telemetryPanel === "trend-by-capik" &&
+          isLegacyTrendConfig(b?.eaConfig);
         const nums = [
           "balance",
           "equity",
@@ -1014,8 +1151,10 @@ export function registerMt5ApiRoutes(app: Express) {
         if (
           !b ||
           nums.some(k => !finite(b[k], -1e12, 1e15)) ||
-          (b.eaConfig !== undefined && !validEaConfig(b.eaConfig)) ||
-          (b.eaConfig !== undefined && (acct.eaPanel === "hedgingtrap" || b.eaPanel === "hedgingtrap")) ||
+          (b.eaPanel !== undefined && !normalizePanel(b.eaPanel)) ||
+          (b.eaConfig !== undefined &&
+            !validConfig(telemetryPanel, b.eaConfig) &&
+            !legacyTrendTelemetry) ||
           (b.openPositions !== undefined &&
             (!Number.isInteger(b.openPositions) ||
               b.openPositions < 0 ||
@@ -1034,8 +1173,6 @@ export function registerMt5ApiRoutes(app: Express) {
             )) ||
           (b.basketTpSet !== undefined &&
             !finite(b.basketTpSet, -1e12, 1e15)) ||
-          (b.eaPanel !== undefined &&
-            (typeof b.eaPanel !== "string" || b.eaPanel.length > 32)) ||
           (b.eaStatus !== undefined &&
             (typeof b.eaStatus !== "string" || b.eaStatus.length > 80)) ||
           !["money", "percent"].includes(b.basketSlType) ||
@@ -1066,7 +1203,7 @@ export function registerMt5ApiRoutes(app: Express) {
             .limit(1);
           const currentAccount = lockedAccounts[0] ?? acct;
           let sync = false;
-          if (b.eaConfig !== undefined) {
+          if (b.eaConfig !== undefined && !legacyTrendTelemetry) {
             const pending = await tx
               .select()
               .from(mt5Commands)
@@ -1103,10 +1240,12 @@ export function registerMt5ApiRoutes(app: Express) {
               sync = true;
             }
           }
+          const effectivePanel =
+            normalizePanel(b.eaPanel) ??
+            normalizePanel(currentAccount.eaPanel) ??
+            "grid-by-capik";
           const effectiveConfig =
-            b.eaPanel === "hedgingtrap" || currentAccount.eaPanel === "hedgingtrap"
-              ? null
-              : sync && b.eaConfig !== undefined
+            sync && b.eaConfig !== undefined
               ? {
                   ...(currentAccount.eaConfig ?? {}),
                   ...b.eaConfig,
@@ -1116,17 +1255,22 @@ export function registerMt5ApiRoutes(app: Express) {
                     DEFAULT_MINIMUM_AUTO_BALANCE,
                 }
               : currentAccount.eaConfig;
-          const isHedgingTrap =
-            b.eaPanel === "hedgingtrap" ||
-            currentAccount.eaPanel === "hedgingtrap";
+          const isHedgingTrap = effectivePanel === "hedgingtrap";
           const effectiveMinimumBalance = isHedgingTrap
-            ? hedgingTrapMinimumAutoBalance(
+            ? (hedgingTrapMinimumAutoBalance(
                 b.minimumBalanceUsdSet ?? DEFAULT_MINIMUM_AUTO_BALANCE,
                 b.currency,
                 b.isCentAccount,
                 b.displayRate
-              ) ?? 0
-            : minimumAutoBalance(effectiveConfig);
+              ) ?? 0)
+            : effectivePanel === "trend-by-capik"
+              ? (hedgingTrapMinimumAutoBalance(
+                  minimumAutoBalance(effectiveConfig),
+                  b.currency,
+                  b.isCentAccount,
+                  b.displayRate
+                ) ?? 0)
+              : minimumAutoBalance(effectiveConfig);
           const balanceCheck = checkMinimumAutoBalance(
             b.balance,
             b.currency,
@@ -1155,13 +1299,13 @@ export function registerMt5ApiRoutes(app: Express) {
             maxDdBuy: b.maxDdBuy,
             maxDdSell: b.maxDdSell,
             eaPanel:
-              b.eaPanel ??
+              normalizePanel(b.eaPanel) ??
               (b.eaConfig !== undefined
                 ? panelFromEaConfig(b.eaConfig)
-                : currentAccount.eaPanel ?? "grid-by-capik"),
+                : (normalizePanel(currentAccount.eaPanel) ?? "grid-by-capik")),
             minimumBalanceSet: isHedgingTrap
               ? effectiveMinimumBalance
-              : b.minimumBalanceSet ?? currentAccount.minimumBalanceSet ?? 0,
+              : (b.minimumBalanceSet ?? currentAccount.minimumBalanceSet ?? 0),
             basketSlSet: b.basketSlSet,
             basketSlType: b.basketSlType,
             basketTpSet: b.basketTpSet ?? currentAccount.basketTpSet ?? 0,
@@ -1173,7 +1317,7 @@ export function registerMt5ApiRoutes(app: Express) {
             pendingOrders: b.pendingOrders ?? currentAccount.pendingOrders ?? 0,
             eaStatus: telemetryAutoError
               ? "AUTO BLOCKED"
-              : b.eaStatus ?? (b.running ? "ACTIVE" : "MANUAL"),
+              : (b.eaStatus ?? (b.running ? "ACTIVE" : "MANUAL")),
             running: telemetryAutoError ? false : b.running,
             eaMode: telemetryMode,
             profit: b.profit,
@@ -1183,8 +1327,6 @@ export function registerMt5ApiRoutes(app: Express) {
             lastSeenAt: new Date(),
             updatedAt: new Date(),
           };
-          if (b.eaPanel === "hedgingtrap" || currentAccount.eaPanel === "hedgingtrap")
-            update.eaConfig = null;
           if (sync && b.eaConfig !== undefined)
             update.eaConfig = {
               ...b.eaConfig,
@@ -1206,10 +1348,7 @@ export function registerMt5ApiRoutes(app: Express) {
           ...(telemetryAutoError ? { error: telemetryAutoError } : {}),
         });
       }
-      if (
-        path === "/commands/next" &&
-        ["GET", "POST"].includes(req.method)
-      ) {
+      if (path === "/commands/next" && ["GET", "POST"].includes(req.method)) {
         let telemetryIntervalMs = acct.telemetryIntervalMs ?? 500;
         let pollIntervalMs = acct.pollIntervalMs ?? 1000;
         if (req.method === "POST") {
@@ -1462,7 +1601,8 @@ export function registerMt5ApiRoutes(app: Express) {
               : (c.action === "auto" && finalStatus === "failed") ||
                   (["manual", "close_buy", "close_sell", "close_all"].includes(
                     c.action
-                  ) && ["succeeded", "failed"].includes(finalStatus))
+                  ) &&
+                    ["succeeded", "failed"].includes(finalStatus))
                 ? "manual"
                 : null;
           if (mode)

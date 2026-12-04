@@ -32,6 +32,11 @@ import { getSessionAuthorizationHeaders } from "@/const";
 import { API_ORIGIN, apiUrl } from "@/lib/api";
 import { supabase } from "@/lib/supabase";
 import { useTheme } from "@/contexts/ThemeContext";
+import {
+  EA_CONFIG_CONTRACTS,
+  panelConfig,
+} from "../../../shared/mt5-ea-config";
+import type { EaPanel } from "../../../shared/mt5-ea-config";
 
 type Action =
   | "auto"
@@ -42,7 +47,7 @@ type Action =
   | "close_sell"
   | "close_all"
   | "reset";
-type EaConfigValue = number | boolean | "";
+type EaConfigValue = number | string | "";
 type EaConfig = Record<string, EaConfigValue>;
 type Account = {
   id: string;
@@ -60,7 +65,7 @@ type Account = {
   equity: number;
   max_dd_buy: number;
   max_dd_sell: number;
-  ea_panel: "grid-by-capik" | "trend-by-capik" | string;
+  ea_panel: EaPanel | string;
   minimum_balance_set: number;
   basket_sl_set: number;
   basket_sl_type: "money" | "percent";
@@ -91,6 +96,10 @@ type Account = {
     expires_at: string;
   }[];
 };
+const accountPanel = (account: Account): EaPanel =>
+  account.ea_panel in EA_CONFIG_CONTRACTS
+    ? (account.ea_panel as EaPanel)
+    : "grid-by-capik";
 function eaCardTitle(account: Account) {
   if (account.ea_panel === "hedgingtrap") return "Hedging_By_Capik";
   const config = account.ea_config ?? {};
@@ -154,95 +163,6 @@ const actionLabel: Record<Action, string> = {
   close_all: "Close All",
   reset: "Reset All",
 };
-const defaultEaConfig: EaConfig = {
-  ModePerdagangan: 0,
-  MataUangTampilan: 2,
-  KursUSD_IDR: 18000,
-  MagicBeli: 2864384,
-  MagicJual: 2864385,
-  LotAwal: 0.01,
-  PenggandaLot: 1.5,
-  LotMaksimal: 15,
-  LangkahLayer: 5,
-  JarakGrid: 1500,
-  JarakTrailingPending: 500,
-  MinimumAutoBalanceUSD: 10,
-  JenisBatasRugi: 0,
-  BatasKerugian: 10000,
-  JedaSetelahSLMenit: 15,
-  TargetHarian: 100000,
-  SetelahTargetTercapai: 0,
-  ModeTrailing: 0,
-  MulaiTrailingPoin: 1500,
-  KunciProfitPoin: 1000,
-  LangkahTrailingPoin: 500,
-};
-const coreConfigFields = [
-  [
-    "ModePerdagangan",
-    "Mode perdagangan",
-    "select",
-    [
-      [0, "Beli + Jual"],
-      [1, "Beli saja"],
-      [2, "Jual saja"],
-    ],
-  ],
-  [
-    "MataUangTampilan",
-    "Mata uang tampilan",
-    "select",
-    [
-      [0, "USD"],
-      [1, "CENT"],
-      [2, "IDR"],
-    ],
-  ],
-  ["KursUSD_IDR", "Kurs USD / IDR", "number"],
-  ["MagicBeli", "Magic BUY", "number"],
-  ["MagicJual", "Magic SELL", "number"],
-  ["LotAwal", "Lot awal", "number"],
-  ["PenggandaLot", "Pengganda lot", "number"],
-  ["LotMaksimal", "Lot maksimal", "number"],
-  ["LangkahLayer", "Langkah layer", "number"],
-  ["JarakGrid", "Jarak grid (poin)", "number"],
-  ["JarakTrailingPending", "Jarak trailing pending", "number"],
-  ["MinimumAutoBalanceUSD", "Saldo minimum AUTO (unit akun)", "number"],
-  [
-    "JenisBatasRugi",
-    "Jenis batas rugi",
-    "select",
-    [
-      [0, "Nilai uang"],
-      [1, "Persen"],
-    ],
-  ],
-  ["BatasKerugian", "Batas kerugian", "number"],
-  ["JedaSetelahSLMenit", "Jeda setelah SL (menit)", "number"],
-  ["TargetHarian", "Target harian", "number"],
-  [
-    "SetelahTargetTercapai",
-    "Setelah target tercapai",
-    "select",
-    [
-      [0, "Stop hari ini"],
-      [1, "Lanjut"],
-    ],
-  ],
-  [
-    "ModeTrailing",
-    "Mode trailing",
-    "select",
-    [
-      [0, "Per arah"],
-      [1, "Semua arah"],
-    ],
-  ],
-  ["MulaiTrailingPoin", "Mulai trailing (poin)", "number"],
-  ["KunciProfitPoin", "Kunci profit (poin)", "number"],
-  ["LangkahTrailingPoin", "Langkah trailing (poin)", "number"],
-] as const;
-
 type DisplayCurrency = "USD" | "CENT" | "IDR";
 function finiteNumber(value: unknown): number | null {
   const parsed =
@@ -357,7 +277,7 @@ function AccountTelemetry({
           displayMode,
           account.display_rate,
           account.is_cent_account
-          );
+        );
   };
   const configuredMinimumUsd = finiteNumber(account.minimum_balance_set);
   const fallbackMinimumUsd = finiteNumber(
@@ -369,38 +289,34 @@ function AccountTelemetry({
       : fallbackMinimumUsd !== null
         ? fallbackMinimumUsd * (isCentAccount ? 100 : 1)
         : null;
-  const minimumBalanceDisplay =
-    !account.telemetry_received
-      ? "—"
-      : minimumBalanceBase === null || minimumBalanceBase <= 0
-        ? "DISABLED"
-        : currency(
-            minimumBalanceBase,
-            account.currency,
-            displayMode,
-            account.display_rate,
-            account.is_cent_account
-          );
-  const trendBasketSlDisplay =
-    !account.telemetry_received
-      ? "—"
-      : account.basket_sl_set > 0
-        ? showMoney(account.basket_sl_set)
-        : "DISABLED";
-  const trendBasketTpDisplay =
-    !account.telemetry_received
-      ? "—"
-      : account.basket_tp_set > 0
-        ? showMoney(account.basket_tp_set)
-        : "DISABLED";
-  const trendMaxFloatDdDisplay =
-    !account.telemetry_received
-      ? "—"
-      : finiteNumber(account.max_dd_buy) === null
-        ? "INVALID"
-        : account.max_dd_buy === 0
-          ? showMoney(0)
-          : `-${showMoney(account.max_dd_buy)}`;
+  const minimumBalanceDisplay = !account.telemetry_received
+    ? "—"
+    : minimumBalanceBase === null || minimumBalanceBase <= 0
+      ? "DISABLED"
+      : currency(
+          minimumBalanceBase,
+          account.currency,
+          displayMode,
+          account.display_rate,
+          account.is_cent_account
+        );
+  const trendBasketSlDisplay = !account.telemetry_received
+    ? "—"
+    : account.basket_sl_set > 0
+      ? showMoney(account.basket_sl_set)
+      : "DISABLED";
+  const trendBasketTpDisplay = !account.telemetry_received
+    ? "—"
+    : account.basket_tp_set > 0
+      ? showMoney(account.basket_tp_set)
+      : "DISABLED";
+  const trendMaxFloatDdDisplay = !account.telemetry_received
+    ? "—"
+    : finiteNumber(account.max_dd_buy) === null
+      ? "INVALID"
+      : account.max_dd_buy === 0
+        ? showMoney(0)
+        : `-${showMoney(account.max_dd_buy)}`;
   const basketSlValue = finiteNumber(account.basket_sl_set);
   const basketSlDisplay = !account.telemetry_received
     ? "Basket SL Set: —"
@@ -433,7 +349,7 @@ function AccountTelemetry({
             <span>Pending Orders</span>
             <strong>
               {account.telemetry_received
-                ? finiteNumber(account.pending_orders) ?? "—"
+                ? (finiteNumber(account.pending_orders) ?? "—")
                 : "—"}
             </strong>
           </div>
@@ -573,7 +489,9 @@ export default function Home() {
   const [loadingLogs, setLoadingLogs] = useState(false);
   const [editingAccount, setEditingAccount] = useState<Account | null>(null);
   const [editingAccountLabel, setEditingAccountLabel] = useState("");
-  const [editingConfig, setEditingConfig] = useState<EaConfig>(defaultEaConfig);
+  const [editingConfig, setEditingConfig] = useState<EaConfig>(
+    panelConfig("grid-by-capik")
+  );
   const [savingConfig, setSavingConfig] = useState(false);
   const [editingTelemetryIntervalMs, setEditingTelemetryIntervalMs] = useState(
     DEFAULT_TELEMETRY_INTERVAL_MS
@@ -670,7 +588,8 @@ export default function Home() {
       const serializedBody =
         body === undefined ? undefined : JSON.stringify(body);
       const routeUrl = apiUrl(`/api/mt5${path}`);
-      const headers: Record<string, string> = await getSessionAuthorizationHeaders();
+      const headers: Record<string, string> =
+        await getSessionAuthorizationHeaders();
       if (serializedBody !== undefined)
         headers["Content-Type"] = "application/json";
       const requestHeaderText = Object.entries(headers)
@@ -801,8 +720,9 @@ ${serializedBody ?? ""}`).byteLength;
         Math.min(
           ...accounts
             .filter(account => account.telemetry_received)
-            .map(account =>
-              account.telemetry_interval_ms ?? DEFAULT_TELEMETRY_INTERVAL_MS
+            .map(
+              account =>
+                account.telemetry_interval_ms ?? DEFAULT_TELEMETRY_INTERVAL_MS
             )
         )
       )
@@ -891,7 +811,13 @@ ${serializedBody ?? ""}`).byteLength;
       metricsRefreshIntervalMs
     );
     return () => window.clearInterval(metricsTimer);
-  }, [accessRole, hasTelemetryCards, loadCardMetrics, metricsRefreshIntervalMs, user]);
+  }, [
+    accessRole,
+    hasTelemetryCards,
+    loadCardMetrics,
+    metricsRefreshIntervalMs,
+    user,
+  ]);
 
   useEffect(() => {
     if (!backgroundCommands.current.size) return;
@@ -1069,17 +995,20 @@ ${serializedBody ?? ""}`).byteLength;
       if (profilePassword) updates.password = profilePassword;
       const { error } = await supabase.auth.updateUser(updates);
       if (error) throw error;
-      const profileResponse = await fetch(apiUrl("/api/mt5/dashboard/profile"), {
-        method: "PATCH",
-        headers: {
-          "Content-Type": "application/json",
-          ...(await getSessionAuthorizationHeaders()),
-        },
-      });
+      const profileResponse = await fetch(
+        apiUrl("/api/mt5/dashboard/profile"),
+        {
+          method: "PATCH",
+          headers: {
+            "Content-Type": "application/json",
+            ...(await getSessionAuthorizationHeaders()),
+          },
+        }
+      );
       if (!profileResponse.ok) {
-        const payload = (await profileResponse.json().catch(() => null)) as
-          | { error?: string }
-          | null;
+        const payload = (await profileResponse.json().catch(() => null)) as {
+          error?: string;
+        } | null;
         throw new Error(payload?.error || "Profil aplikasi belum tersinkron.");
       }
       await refresh();
@@ -1233,10 +1162,6 @@ ${serializedBody ?? ""}`).byteLength;
 
   const openConfigEditor = (account: Account) => {
     if (!canWrite) return;
-    if (account.ea_panel === "hedgingtrap") {
-      toast.error("Parameter strategi HedgingTrap diatur melalui input EA di MT5.");
-      return;
-    }
     setEditingAccount(account);
     setEditingAccountLabel(account.label);
     setEditingTelemetryIntervalMs(
@@ -1246,15 +1171,7 @@ ${serializedBody ?? ""}`).byteLength;
       account.poll_interval_ms ?? DEFAULT_POLL_INTERVAL_MS
     );
     setDeleteConfirmation("");
-    const savedConfig = account.ea_config ?? {};
-    setEditingConfig(
-      Object.fromEntries(
-        Object.entries(defaultEaConfig).map(([key, defaultValue]) => [
-          key,
-          savedConfig[key] ?? defaultValue,
-        ])
-      ) as EaConfig
-    );
+    setEditingConfig(panelConfig(accountPanel(account), account.ea_config));
   };
 
   const saveConfig = async (event: FormEvent<HTMLFormElement>) => {
@@ -1264,10 +1181,6 @@ ${serializedBody ?? ""}`).byteLength;
       return;
     }
     if (!editingAccount || savingPollInterval) return;
-    if (editingAccount.ea_panel === "hedgingtrap") {
-      toast.error("Editor Fast-Grid tidak dapat mengubah parameter HedgingTrap.");
-      return;
-    }
     if (Object.values(editingConfig).some(value => value === "")) {
       toast.error(
         "Parameter yang dikosongkan belum dapat dikirim. Isi nilainya kembali sebelum menyimpan."
@@ -1458,7 +1371,9 @@ ${serializedBody ?? ""}`).byteLength;
       await refresh();
     } catch (error) {
       setLoginError(
-        error instanceof Error ? error.message : "Email atau kata sandi tidak valid."
+        error instanceof Error
+          ? error.message
+          : "Email atau kata sandi tidak valid."
       );
     } finally {
       setLoginPending(false);
@@ -1520,14 +1435,21 @@ ${serializedBody ?? ""}`).byteLength;
                 placeholder="Masukkan kata sandi"
               />
             </label>
-            {loginError && <p className="pilot-auth-error" role="alert">{loginError}</p>}
-            <button className="pilot-auth-submit" disabled={loginPending || !supabase}>
+            {loginError && (
+              <p className="pilot-auth-error" role="alert">
+                {loginError}
+              </p>
+            )}
+            <button
+              className="pilot-auth-submit"
+              disabled={loginPending || !supabase}
+            >
               {loginPending ? "Memeriksa akses…" : "Masuk"}
             </button>
           </form>
           <div className="pilot-security">
-            <ShieldCheck size={15} /> Kredensial diverifikasi oleh Supabase Auth;
-            aplikasi tidak menyimpan password.
+            <ShieldCheck size={15} /> Kredensial diverifikasi oleh Supabase
+            Auth; aplikasi tidak menyimpan password.
           </div>
         </section>
         <footer className="pilot-auth-footer">
@@ -1931,8 +1853,7 @@ ${serializedBody ?? ""}`).byteLength;
             <div className="pilot-account-list">
               {filteredAccounts.map(account => {
                 const online = account.connection_status === "online";
-                const isHedgingTrap = account.ea_panel === "hedgingtrap";
-                const canEditEaConfig = canWrite && !isHedgingTrap;
+                const canEditEaConfig = canWrite;
                 const disabled =
                   !canUseCardActions ||
                   !online ||
@@ -1956,7 +1877,7 @@ ${serializedBody ?? ""}`).byteLength;
                       </span>
                     </div>
                     <article className="pilot-account-card">
-                    <div className="pilot-account-header">
+                      <div className="pilot-account-header">
                         {canEditEaConfig ? (
                           <button
                             type="button"
@@ -1976,11 +1897,6 @@ ${serializedBody ?? ""}`).byteLength;
                           </div>
                         )}
                       </div>
-                      {isHedgingTrap && (
-                        <div className="pilot-readonly-note">
-                          PARAMETER STRATEGI DIATUR DI MT5 · editor Fast-Grid tidak kompatibel
-                        </div>
-                      )}
                       {!canUseCardActions && (
                         <div className="pilot-readonly-note">
                           AKSES READ ONLY · tombol aksi dinonaktifkan
@@ -2211,9 +2127,7 @@ ${serializedBody ?? ""}`).byteLength;
                 WebRequest untuk:
               </span>
               <code>
-                {typeof window !== "undefined"
-                  ? API_ORIGIN
-                  : "HTTPS API URL"}
+                {typeof window !== "undefined" ? API_ORIGIN : "HTTPS API URL"}
               </code>
             </div>
             <div className="pilot-modal-actions">
@@ -2383,55 +2297,62 @@ ${serializedBody ?? ""}`).byteLength;
             </p>
             <form onSubmit={saveConfig}>
               <div className="pilot-config-grid">
-                {coreConfigFields.map(([key, label, kind, options]) => (
-                  <label
-                    key={key}
-                    className={
-                      key === "MinimumAutoBalanceUSD"
-                        ? "pilot-minimum-balance-field"
-                        : undefined
-                    }
-                  >
-                    {label}
-                    {kind === "select" ? (
-                      <select
-                        value={Number(editingConfig[key])}
-                        onChange={event =>
-                          setEditingConfig(current => ({
-                            ...current,
-                            [key]: Number(event.target.value),
-                          }))
-                        }
-                      >
-                        {options?.map(([value, optionLabel]) => (
-                          <option key={value} value={value}>
-                            {optionLabel}
-                          </option>
-                        ))}
-                      </select>
-                    ) : (
-                      <input
-                        type="number"
-                        step="any"
-                        required
-                        value={
-                          editingConfig[key] === ""
-                            ? ""
-                            : Number(editingConfig[key])
-                        }
-                        onChange={event =>
-                          setEditingConfig(current => ({
-                            ...current,
-                            [key]:
-                              event.target.value === ""
-                                ? ""
-                                : Number(event.target.value),
-                          }))
-                        }
-                      />
-                    )}
-                  </label>
-                ))}
+                {EA_CONFIG_CONTRACTS[accountPanel(editingAccount)].fields.map(
+                  ([key, label, kind, options]) => (
+                    <label
+                      key={key}
+                      className={
+                        key === "MinimumAutoBalanceUSD"
+                          ? "pilot-minimum-balance-field"
+                          : undefined
+                      }
+                    >
+                      {label}
+                      {kind === "select" ? (
+                        <select
+                          value={Number(editingConfig[key])}
+                          onChange={event =>
+                            setEditingConfig(current => ({
+                              ...current,
+                              [key]: Number(event.target.value),
+                            }))
+                          }
+                        >
+                          {options?.map(([value, optionLabel]) => (
+                            <option key={value} value={value}>
+                              {optionLabel}
+                            </option>
+                          ))}
+                        </select>
+                      ) : (
+                        <input
+                          type={kind === "text" ? "text" : "number"}
+                          step={kind === "number" ? "any" : undefined}
+                          maxLength={kind === "text" ? 64 : undefined}
+                          required
+                          value={
+                            editingConfig[key] === ""
+                              ? ""
+                              : kind === "text"
+                                ? String(editingConfig[key] ?? "")
+                                : Number(editingConfig[key])
+                          }
+                          onChange={event =>
+                            setEditingConfig(current => ({
+                              ...current,
+                              [key]:
+                                event.target.value === ""
+                                  ? ""
+                                  : kind === "text"
+                                    ? event.target.value
+                                    : Number(event.target.value),
+                            }))
+                          }
+                        />
+                      )}
+                    </label>
+                  )
+                )}
               </div>
               <div className="pilot-modal-actions">
                 <button
@@ -2527,9 +2448,9 @@ ${serializedBody ?? ""}`).byteLength;
             <div className="pilot-kicker">AKUN SAYA · SUPABASE AUTH</div>
             <h2 id="pilot-profile-title">Edit akun saya</h2>
             <p>
-              Nama, email, dan kata sandi diperbarui melalui Supabase Auth.
-              Jika konfirmasi email aktif, alamat baru mulai digunakan setelah
-              tautan konfirmasi dibuka.
+              Nama, email, dan kata sandi diperbarui melalui Supabase Auth. Jika
+              konfirmasi email aktif, alamat baru mulai digunakan setelah tautan
+              konfirmasi dibuka.
             </p>
             <form className="pilot-profile-form" onSubmit={saveProfile}>
               <label>
@@ -2567,8 +2488,8 @@ ${serializedBody ?? ""}`).byteLength;
                 />
               </label>
               <p className="pilot-sidebar-hint">
-                Minimal 8 karakter. Kosongkan kolom password untuk mengubah
-                nama saja.
+                Minimal 8 karakter. Kosongkan kolom password untuk mengubah nama
+                saja.
               </p>
               <div className="pilot-modal-actions">
                 <button
@@ -2617,8 +2538,8 @@ ${serializedBody ?? ""}`).byteLength;
             <p>
               Undang alamat email melalui Supabase Auth. Pengguna mengatur kata
               sandi melalui tautan undangan; Read-only hanya dapat melihat,
-              sedangkan staff hanya dapat menjalankan tombol pada akun yang
-              Anda pilih. Role dan assignment diperiksa di server.
+              sedangkan staff hanya dapat menjalankan tombol pada akun yang Anda
+              pilih. Role dan assignment diperiksa di server.
             </p>
             <form
               className="pilot-user-create-form"
