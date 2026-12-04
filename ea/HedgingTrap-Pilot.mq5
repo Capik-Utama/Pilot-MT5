@@ -17,7 +17,7 @@ input bool   EnablePilotRemote = true;
 input string EAConnectionToken = ""; // Tempel token koneksi dari dashboard Pilot.
 
 input group "=== Interval Komunikasi MT5 Pilot ==="
-input int InputPengirimanInfoKePilotMs = 500;
+input int InputPengirimanInfoKePilotMs = 1000;
 input int InputPengecekanPerintahPilotMs = 1000;
 
 // --- ENUMERATIONS ---
@@ -36,9 +36,9 @@ input int      InpHedgingDistance        = 2500;             // Jarak Hedging Vi
 
 input group "=== Trailing / SL+ Settings ==="
 input int      InpTrailingAwal           = 1000;             // Trailing Awal (jika tidak ada hedging)
-input int      InpTrailingAwalLock       = 0;              // Trailing Awal Lock (jarak kunci dari harga)
-input int      InpTrailingHedging        = 500;              // Trailing Hedging (jika ada hedging, dari BEP)
-input int      InpTrailingHedgingLock    = 0;              // Trailing Hedging Lock (jarak kunci dari BEP)
+input int      InpTrailingAwalLock       = 500;              // Trailing Awal Lock (jarak kunci dari harga)
+input int      InpTrailingHedging        = 1000;              // Trailing Hedging (jika ada hedging, dari BEP)
+input int      InpTrailingHedgingLock    = 500;              // Trailing Hedging Lock (jarak kunci dari BEP)
 
 input group "=== Risk & Target Settings (USD/USC) ==="
 input double   InpBasketSL_USD           = 10000;          // Basket SL (USD/USC, 0 = Disabled)
