@@ -128,6 +128,7 @@ bool PilotAck(const string commandId, const string status, const string message)
 string PilotJsonEscape(const string value);
 string PilotJsonString(const string json, const string key);
 double PilotJsonNumber(const string json, const string key, const double fallback);
+string PilotJsonObject(const string json, const string key);
 bool PilotJsonBool(const string json, const string key, const bool fallback);
 int PilotNormalizeInterval(const int value);
 string PilotIntervalInputKey();
@@ -1213,6 +1214,35 @@ double PilotJsonNumber(const string json, const string key, const double fallbac
    if(end < 0) end = StringFind(json, "}", p);
    if(end < 0) return fallback;
    return StringToDouble(StringSubstr(json, p, end - p));
+}
+
+string PilotJsonObject(const string json, const string key)
+{
+   string needle = "\"" + key + "\"";
+   int p = StringFind(json, needle);
+   if(p < 0) return "";
+   p = StringFind(json, "{", p + StringLen(needle));
+   if(p < 0) return "";
+
+   int depth = 0;
+   bool inString = false;
+   bool escaped = false;
+   for(int i = p; i < StringLen(json); i++) {
+      ushort c = (ushort)StringGetCharacter(json, i);
+      if(inString) {
+         if(escaped) escaped = false;
+         else if(c == 92) escaped = true;
+         else if(c == 34) inString = false;
+         continue;
+      }
+      if(c == 34) inString = true;
+      else if(c == 123) depth++;
+      else if(c == 125) {
+         depth--;
+         if(depth == 0) return StringSubstr(json, p, i - p + 1);
+      }
+   }
+   return "";
 }
 
 bool PilotJsonBool(const string json, const string key, const bool fallback)
