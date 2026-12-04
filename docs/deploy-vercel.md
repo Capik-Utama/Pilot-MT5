@@ -34,3 +34,10 @@ Supabase migrasi membuat objek sebagai role administrator yang menerapkannya (bu
 ## Urutan aktivasi dan verifikasi
 
 Setelah perubahan source dipush ke `main`, verifikasi build/test, deployment produksi Vercel, CORS, Auth, dashboard, dan koneksi EA. Jangan kirim rahasia lewat chat atau commit file environment. Staff dan read-only dibuat kemudian melalui menu owner di dashboard.
+
+
+## Integrasi HedgingTrap dan status VPS
+
+Push ke branch `main` memicu deployment frontend Vercel. Vercel hanya menyajikan frontend; proses Express API dan Supabase tetap berada di VPS dan tidak otomatis diperbarui oleh build frontend kecuali ada pipeline deployment VPS tersendiri. Jika source `server/` berubah, rencanakan deploy/restart API VPS terpisah.
+
+Pada verifikasi baca-saja 2026-12-04, API `/api/health` merespons HTTP 200, Supabase Auth/REST yang diuji tanpa autentikasi menolak dengan HTTP 401, dan keenam tabel aplikasi Pilot telah ada pada PostgreSQL VPS. Tabel riwayat migrasi Supabase tidak ditemukan; jangan jalankan fresh migration di database produksi tanpa pemeriksaan dan persetujuan terpisah. Tidak ada data database yang diubah selama pemeriksaan tersebut.

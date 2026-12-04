@@ -2,7 +2,7 @@
 
 ## Arsitektur dan batas data
 
-Frontend statis Vercel memanggil Express API HTTPS di VPS. Supabase self-hosted pada VPS menyediakan Auth dan PostgreSQL; database baru kosong dan tidak ada data lama yang diimpor. Tidak ada provisioning atau migrasi yang sudah dijalankan. Jangan menganggap akun, saldo, histori, password, atau sesi dari sumber lama telah tersedia.
+Frontend statis Vercel memanggil Express API HTTPS di VPS. Supabase self-hosted pada VPS menyediakan Auth dan PostgreSQL. Pemeriksaan baca-saja pada 2026-12-04 menemukan keenam tabel aplikasi Pilot, tetapi tidak menemukan tabel riwayat migrasi; cara tabel dibuat tidak dapat disimpulkan hanya dari pemeriksaan tersebut. Jangan menganggap akun, saldo, histori, password, atau sesi dari sumber lain telah diimpor.
 
 ## Login dan role
 
@@ -24,9 +24,9 @@ Koneksi EA remote baru dimulai MANUAL. AUTO hanya dapat dipulihkan setelah telem
 
 Policy RLS pada migration memberi `pilot_api` hak penuh ke tabel aplikasi sehingga login tersebut harus eksklusif untuk API terpercaya. Jangan berikan role ini ke browser. Database tidak boleh dibuka langsung ke internet.
 
-## Provisioning/migrasi database (belum dilakukan)
+## Skema database dan migrasi
 
-Tinjau `supabase/migrations/20261123150000_pilot_mt5_postgres_fresh.sql` dan rencanakan provisioning sesuai [panduan deployment](deploy-vercel.md). Migrasi belum dijalankan; jangan jalankan `db:migrate`, `db:push`, atau SQL pada server tanpa persetujuan eksplisit. Setup role login runtime, keanggotaan `pilot_api`, kredensial, dan backup ditangani administrator VPS sesuai kebijakan setempat—migration tidak menghardcode username/password. Migrasi tidak mengimpor data dan tidak membuat trigger profile Auth.
+File `supabase/migrations/20261123150000_pilot_mt5_postgres_fresh.sql` adalah referensi provisioning untuk database baru. Keenam tabel aplikasi sudah terdeteksi di VPS, tetapi tidak ada catatan migrasi untuk menentukan prosedur pembuatannya; tugas ini tidak menjalankan migrasi atau mengubah skema. Jangan jalankan `db:migrate`, `db:push`, atau SQL pada database produksi tanpa pemeriksaan dan persetujuan terpisah. Setup role runtime, keanggotaan `pilot_api`, kredensial, dan backup ditangani administrator VPS sesuai kebijakan setempat—migration tidak menghardcode username/password dan tidak mengimpor data.
 
 ## Polling dan trading
 
@@ -35,3 +35,13 @@ Tinjau `supabase/migrations/20261123150000_pilot_mt5_postgres_fresh.sql` dan ren
 - Jangan gunakan remote MANUAL/Close sebagai emergency stop instan.
 - Setelah mengubah source `.mq5`, compile ulang dan ganti `.ex5` pada terminal MT5.
 - Jangan kirim BUY/SELL ulang sebelum memeriksa apakah posisi/order sudah berubah.
+
+
+## Menghubungkan EA HedgingTrap-Pilot
+
+1. Compile `ea/HedgingTrap-Pilot.mq5` di MetaEditor setelah meninjau source. Pembuatan `.ex5` harus dilakukan pada instalasi MetaTrader 5 pengguna.
+2. Buat koneksi akun melalui dashboard Pilot, masukkan token yang ditampilkan satu kali ke input `EAConnectionToken`, dan izinkan `https://personal-database.my.id` pada **Tools → Options → Expert Advisors → Allow WebRequest for listed URL**.
+3. Input `InputPengirimanInfoKePilotMs` default 500 ms dan `InputPengecekanPerintahPilotMs` default 1000 ms; nilai yang didukung adalah 500, 1000, atau 2000 ms. Telemetri mengirim nilai akun dan posisi HedgingTrap pada simbol chart dengan `InpMagicNumber`.
+4. Dengan token remote terisi, HedgingTrap mulai MANUAL dan menunggu mode dari server. Dengan token kosong, koneksi remote tidak aktif dan mode lokal lama tetap dipakai. AUTO remote ditolak bila saldo kurang dari 10 unit akun, mata uang tidak didukung, atau deteksi cent bertentangan; manajemen posisi dan pengaman strategi tetap berjalan pada MANUAL.
+5. Dashboard mendukung MANUAL/AUTO, BUY/SELL pada lot `InpStartLot`, penutupan BUY/SELL/semua posisi HedgingTrap pada simbol dan magic number ini, serta reset statistik. Aksi penutupan jarak jauh menghentikan entry otomatis terlebih dahulu.
+6. Parameter strategi HedgingTrap tetap dikelola dari input EA di MT5. EA ini tidak mengirim `eaConfig` Fast-Grid, dan backend menolak konfigurasi Fast-Grid pada akun yang telah teridentifikasi sebagai HedgingTrap. Uji dahulu pada akun demo dan pastikan unit lot/risiko sesuai; WebRequest MT5 berjalan sinkron sehingga latensi jaringan dapat menunda eksekusi.

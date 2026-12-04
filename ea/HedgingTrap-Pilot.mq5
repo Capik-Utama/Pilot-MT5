@@ -8,7 +8,17 @@
 #property description "HedgingTrap EA - Auto USD/USC Basket SL & TP with Always-White Status (Running, TS Buy, TS Sell, TARGET HIT)"
 #property strict
 
-#include <Trade/Trade.mqh>     
+#include <Trade/Trade.mqh>
+
+const string PilotApiBaseUrl = "https://personal-database.my.id/api/mt5";
+
+input group "=== Koneksi MT5 Pilot ==="
+input bool   EnablePilotRemote = true;
+input string EAConnectionToken = ""; // Tempel token koneksi dari dashboard Pilot.
+
+input group "=== Interval Komunikasi MT5 Pilot ==="
+input int InputPengirimanInfoKePilotMs = 500;
+input int InputPengecekanPerintahPilotMs = 1000;
 
 // --- ENUMERATIONS ---
 enum ENUM_DISPLAY_CURRENCY { CURR_USD, CURR_USC, CURR_IDR };
@@ -45,6 +55,18 @@ string         LinePrefix = "HT_Line_";
 int            CurrentCurrencyMode = 0; 
 double         InpUsdToIdr = 17000.0;
 bool           isAutoTradingActive = true;
+bool           PilotRemoteActive = false;
+bool           PilotModeSynced = false;
+bool           PilotInputIntervalsPending = false;
+int            PilotTelemetryIntervalMs = 500;
+int            PilotPollingIntervalMs = 1000;
+uint           LastPilotTelemetryAt = 0;
+uint           LastPilotPollAt = 0;
+int            LastPilotLatencyMs = 0;
+double         PilotMaxFloatBuy = 0.0;
+double         PilotMaxFloatSell = 0.0;
+double         PilotMaxDrawdownBuy = 0.0;
+double         PilotMaxDrawdownSell = 0.0;
 datetime       resetHistoryTime = 0;
 uint           globalFillingMode = ORDER_FILLING_FOK;
 
@@ -81,6 +103,25 @@ bool IsCentAccount();
 double GetTotalPositionsProfitInBase();
 double GetClosedProfitInBase();
 int GetActivePositionCount();
+void PilotOnTimer();
+void PilotSendTelemetry();
+void PilotPollCommands();
+int PilotHttp(const string method, const string route, const string body, string &response);
+bool PilotAck(const string commandId, const string status, const string message);
+string PilotJsonEscape(const string value);
+string PilotJsonString(const string json, const string key);
+double PilotJsonNumber(const string json, const string key, const double fallback);
+bool PilotJsonBool(const string json, const string key, const bool fallback);
+int PilotNormalizeInterval(const int value);
+string PilotIntervalInputKey();
+bool PilotIntervalsChanged();
+void PilotRememberIntervals();
+bool PilotAutoBalanceAllows(string &reason);
+bool PilotTryEnableAuto(string &reason);
+void PilotEnforceAutoBalance();
+bool PilotOpenMarketOrder(const bool isBuy, string &result);
+bool PilotClosePositions(const int direction, string &result);
+void PilotResetStatistics();
 
 //+------------------------------------------------------------------+
 //| DETEKSI FILLING MODE BROKER                                      |
@@ -116,7 +157,18 @@ int OnInit()
    CurrentCurrencyMode = 2;
    
    InpUsdToIdr = InpUSDIDRRate;
-   
+
+   PilotRemoteActive = EnablePilotRemote && EAConnectionToken != "" && !MQLInfoInteger(MQL_TESTER);
+   PilotModeSynced = !PilotRemoteActive;
+   isAutoTradingActive = !PilotRemoteActive; // Token aktif: tunggu mode server; default aman MANUAL.
+   PilotTelemetryIntervalMs = PilotNormalizeInterval(InputPengirimanInfoKePilotMs);
+   PilotPollingIntervalMs = PilotNormalizeInterval(InputPengecekanPerintahPilotMs);
+   PilotInputIntervalsPending = PilotIntervalsChanged();
+   PilotMaxFloatBuy = 0.0;
+   PilotMaxFloatSell = 0.0;
+   PilotMaxDrawdownBuy = 0.0;
+   PilotMaxDrawdownSell = 0.0;
+
    virtualBuyTriggerPrice     = 0.0;
    virtualSellTriggerPrice    = 0.0;
    virtualHedgingTriggerPrice = 0.0;
@@ -124,6 +176,9 @@ int OnInit()
 
    CreateDashboard();
    RefreshDashboardUI();
+   if(PilotRemoteActive) EventSetMillisecondTimer(100);
+   else if(EnablePilotRemote && EAConnectionToken == "")
+      Print("MT5 Pilot: isi EAConnectionToken dan izinkan https://personal-database.my.id di Options > Expert Advisors agar telemetri aktif.");
    return(INIT_SUCCEEDED);
 }
 
@@ -132,6 +187,7 @@ int OnInit()
 //+------------------------------------------------------------------+
 void OnDeinit(const int reason)
 {
+   EventKillTimer();
    ObjectsDeleteAll(0, UIPrefix);
    DeleteVirtualLines();
    ChartRedraw(0);
@@ -142,6 +198,7 @@ void OnDeinit(const int reason)
 //+------------------------------------------------------------------+
 void OnTick()
 {
+   if(PilotRemoteActive) PilotEnforceAutoBalance();
    MqlDateTime dt;
    TimeToStruct(TimeCurrent(), dt);
    
@@ -154,6 +211,7 @@ void OnTick()
          dt.hour = 0; dt.min = 0; dt.sec = 0;
          resetHistoryTime = StructToTime(dt);
          maxDrawdownToday = 0.0;
+         PilotResetStatistics();
          isTargetHitStatus = false;
          targetHitDay = -1; 
       }
@@ -671,8 +729,11 @@ void ClosePositionsByDirection(ENUM_POSITION_TYPE posType)
 void OnChartEvent(const int id, const long &lparam, const double &dparam, const string &sparam)
 {
    if(id == CHARTEVENT_OBJECT_CLICK) {
-      if(sparam == UIPrefix + "BtnAuto") isAutoTradingActive = true;
-      else if(sparam == UIPrefix + "BtnManual") isAutoTradingActive = false;
+      if(sparam == UIPrefix + "BtnAuto") {
+         string reason = "";
+         if(!PilotTryEnableAuto(reason)) Print("MT5 Pilot: AUTO lokal ditolak. ", reason);
+      }
+      else if(sparam == UIPrefix + "BtnManual") { isAutoTradingActive = false; PilotModeSynced = true; }
       else if(sparam == UIPrefix + "BtnUsd") CurrentCurrencyMode = 0;
       else if(sparam == UIPrefix + "BtnCent") CurrentCurrencyMode = 1;
       else if(sparam == UIPrefix + "BtnIdr") CurrentCurrencyMode = 2;
@@ -692,6 +753,11 @@ void OnChartEvent(const int id, const long &lparam, const double &dparam, const 
    }
 }
 
+void OnTimer()
+{
+   PilotOnTimer();
+}
+
 //+------------------------------------------------------------------+
 //| FORMATTING & ACCOUNT UTILITIES                                   |
 //+------------------------------------------------------------------+
@@ -700,7 +766,7 @@ bool IsCentAccount()
    string accCurrency = AccountInfoString(ACCOUNT_CURRENCY);
    string symbol = _Symbol;
    
-   if(StringFind(accCurrency, "USC") >= 0 || StringFind(accCurrency, "Cent") >= 0 || 
+   if(StringFind(accCurrency, "USC") >= 0 || StringFind(accCurrency, "IDC") >= 0 || StringFind(accCurrency, "Cent") >= 0 ||
       StringFind(accCurrency, "cent") >= 0 || StringFind(symbol, ".sc") >= 0 || StringFind(symbol, "USC") >= 0) {
       return true;
    }
@@ -849,7 +915,7 @@ void CreateDashboard()
       ObjectSetInteger(0, bgName, OBJPROP_BACK, false); 
    }
 
-   CreateUILabel("Header", "*Hedging_By_Capik*", 240, 16, clrLime, 18, true);
+   CreateUILabel("Header", "*HedgingTrap-Pilot*", 240, 16, clrLime, 18, true);
 
    CreateUIButton("BtnManual", "MANUAL", 240, 50, 105, 22, (!isAutoTradingActive ? clrLime : clrGray), clrWhite, 12);
    CreateUIButton("BtnAuto", "AUTO", 115, 50, 105, 22, (isAutoTradingActive ? clrLime : clrGray), clrWhite, 12);
@@ -876,6 +942,410 @@ void CreateDashboard()
    CreateUIButton("BtnReset", "RESET HISTORY PROFIT", 235, 320, 220, 24, clrBlue, clrWhite, 12);
 
    UpdateCurrencyButtonsUI();
+}
+
+int PilotNormalizeInterval(const int value)
+{
+   if(value == 500 || value == 1000 || value == 2000) return value;
+   return 1000;
+}
+
+string PilotIntervalInputKey()
+{
+   string tokenHint = StringSubstr(EAConnectionToken, 0, (int)MathMin(8, StringLen(EAConnectionToken)));
+   StringReplace(tokenHint, "-", "X");
+   StringReplace(tokenHint, "_", "Y");
+   return "MTPH_I_" + IntegerToString((long)AccountInfoInteger(ACCOUNT_LOGIN)) + "_" + tokenHint;
+}
+
+bool PilotIntervalsChanged()
+{
+   string key = PilotIntervalInputKey();
+   if(!GlobalVariableCheck(key + "_T") || !GlobalVariableCheck(key + "_P")) return true;
+   return (int)GlobalVariableGet(key + "_T") != PilotNormalizeInterval(InputPengirimanInfoKePilotMs) ||
+      (int)GlobalVariableGet(key + "_P") != PilotNormalizeInterval(InputPengecekanPerintahPilotMs);
+}
+
+void PilotRememberIntervals()
+{
+   string key = PilotIntervalInputKey();
+   GlobalVariableSet(key + "_T", (double)PilotNormalizeInterval(InputPengirimanInfoKePilotMs));
+   GlobalVariableSet(key + "_P", (double)PilotNormalizeInterval(InputPengecekanPerintahPilotMs));
+   GlobalVariablesFlush();
+}
+
+void PilotOnTimer()
+{
+   if(!PilotRemoteActive || MQLInfoInteger(MQL_TESTER)) return;
+   uint now = GetTickCount();
+   bool pollAttempted = false;
+   if(!PilotModeSynced && now - LastPilotPollAt >= (uint)PilotPollingIntervalMs) {
+      LastPilotPollAt = now;
+      PilotPollCommands();
+      pollAttempted = true;
+   }
+   if(!PilotModeSynced) return;
+   now = GetTickCount();
+   if(now - LastPilotTelemetryAt >= (uint)PilotTelemetryIntervalMs) {
+      LastPilotTelemetryAt = now;
+      PilotSendTelemetry();
+   }
+   now = GetTickCount();
+   if(!pollAttempted && now - LastPilotPollAt >= (uint)PilotPollingIntervalMs) {
+      LastPilotPollAt = now;
+      PilotPollCommands();
+   }
+}
+
+bool PilotAutoBalanceAllows(string &reason)
+{
+   string currency = AccountInfoString(ACCOUNT_CURRENCY);
+   StringToUpper(currency);
+   bool cent = IsCentAccount();
+   double balance = AccountInfoDouble(ACCOUNT_BALANCE);
+   bool supportedCent = StringFind(currency, "USC") >= 0 || StringFind(currency, "CENT") >= 0 || currency == "IDC";
+   if(currency == "USD" && cent) {
+      reason = "Mata uang USD bertentangan dengan deteksi akun cent.";
+      return false;
+   }
+   if(!supportedCent && !(currency == "USD" && !cent)) {
+      reason = "AUTO hanya diizinkan untuk akun USD atau USC/IDC yang terdeteksi dengan benar.";
+      return false;
+   }
+   if(balance < 10.0) {
+      reason = StringFormat("Saldo %.2f %s di bawah minimum 10 unit akun.", balance, currency);
+      return false;
+   }
+   reason = "";
+   return true;
+}
+
+bool PilotTryEnableAuto(string &reason)
+{
+   if(isTargetHitStatus) {
+      reason = "Target sudah tercapai; gunakan RESET setelah memeriksa akun.";
+      return false;
+   }
+   if(PilotRemoteActive && !PilotAutoBalanceAllows(reason)) return false;
+   isAutoTradingActive = true;
+   PilotModeSynced = true;
+   return true;
+}
+
+void PilotEnforceAutoBalance()
+{
+   if(!PilotRemoteActive || !isAutoTradingActive) return;
+   string reason = "";
+   if(!PilotAutoBalanceAllows(reason)) {
+      isAutoTradingActive = false;
+      PilotModeSynced = true;
+      RefreshDashboardUI();
+      Print("MT5 Pilot: AUTO kembali ke MANUAL. ", reason);
+   }
+}
+
+int PilotHttp(const string method, const string route, const string body, string &response)
+{
+   if(StringLen(EAConnectionToken) < 40 || StringLen(EAConnectionToken) > 128) return -1;
+   char data[];
+   if(body != "") {
+      int copied = StringToCharArray(body, data, 0, WHOLE_ARRAY, CP_UTF8);
+      if(copied > 0) ArrayResize(data, copied - 1);
+   }
+   char result[];
+   string resultHeaders;
+   string headers = "Content-Type: application/json\r\nAuthorization: Bearer " + EAConnectionToken + "\r\n";
+   ResetLastError();
+   int code = WebRequest(method, PilotApiBaseUrl + route, headers, 3000, data, result, resultHeaders);
+   response = CharArrayToString(result, 0, -1, CP_UTF8);
+   if(code < 0) {
+      int err = GetLastError();
+      if(err != 4014) PrintFormat("MT5 Pilot: WebRequest gagal, error=%d. Izinkan https://personal-database.my.id pada Options > Expert Advisors.", err);
+   }
+   return code;
+}
+
+string PilotJsonEscape(const string value)
+{
+   string out = "";
+   for(int i = 0; i < StringLen(value); i++) {
+      ushort c = (ushort)StringGetCharacter(value, i);
+      if(c == 34) out += "\\\"";
+      else if(c == 92) out += "\\\\";
+      else if(c == 10) out += "\\n";
+      else if(c == 13) out += "\\r";
+      else if(c == 9) out += "\\t";
+      else if(c >= 32) out += ShortToString(c);
+   }
+   return out;
+}
+
+string PilotJsonString(const string json, const string key)
+{
+   string needle = "\"" + key + "\"";
+   int p = StringFind(json, needle);
+   if(p < 0) return "";
+   p = StringFind(json, ":", p + StringLen(needle));
+   if(p < 0) return "";
+   p++;
+   while(p < StringLen(json) && (StringGetCharacter(json, p) == 32 || StringGetCharacter(json, p) == 9 || StringGetCharacter(json, p) == 10 || StringGetCharacter(json, p) == 13)) p++;
+   if(p >= StringLen(json) || StringGetCharacter(json, p) != 34) return "";
+   p++;
+   string value = "";
+   bool escaped = false;
+   for(int i = p; i < StringLen(json); i++) {
+      ushort c = (ushort)StringGetCharacter(json, i);
+      if(escaped) {
+         if(c == 34 || c == 92 || c == 47) value += ShortToString(c);
+         else if(c == 110) value += "\n";
+         else if(c == 114) value += "\r";
+         else if(c == 116) value += "\t";
+         escaped = false;
+      } else if(c == 92) escaped = true;
+      else if(c == 34) return value;
+      else value += ShortToString(c);
+   }
+   return "";
+}
+
+double PilotJsonNumber(const string json, const string key, const double fallback)
+{
+   string needle = "\"" + key + "\"";
+   int p = StringFind(json, needle);
+   if(p < 0) return fallback;
+   p = StringFind(json, ":", p + StringLen(needle));
+   if(p < 0) return fallback;
+   p++;
+   while(p < StringLen(json) && (StringGetCharacter(json, p) == 32 || StringGetCharacter(json, p) == 9)) p++;
+   int end = StringFind(json, ",", p);
+   if(end < 0) end = StringFind(json, "}", p);
+   if(end < 0) return fallback;
+   return StringToDouble(StringSubstr(json, p, end - p));
+}
+
+bool PilotJsonBool(const string json, const string key, const bool fallback)
+{
+   string needle = "\"" + key + "\"";
+   int p = StringFind(json, needle);
+   if(p < 0) return fallback;
+   p = StringFind(json, ":", p + StringLen(needle));
+   if(p < 0) return fallback;
+   p++;
+   while(p < StringLen(json) && (StringGetCharacter(json, p) == 32 || StringGetCharacter(json, p) == 9)) p++;
+   if(StringSubstr(json, p, 4) == "true") return true;
+   if(StringSubstr(json, p, 5) == "false") return false;
+   return fallback;
+}
+
+bool PilotAck(const string commandId, const string status, const string message)
+{
+   string response = "";
+   string payload = "{\"status\":\"" + status + "\",\"message\":\"" + PilotJsonEscape(message) + "\"}";
+   int code = PilotHttp("POST", "/commands/" + commandId + "/ack", payload, response);
+   if(code < 200 || code >= 300) return false;
+   if(PilotJsonString(response, "status") != status) return false;
+   return true;
+}
+
+bool PilotOpenMarketOrder(const bool isBuy, string &result)
+{
+   double step = SymbolInfoDouble(_Symbol, SYMBOL_VOLUME_STEP);
+   double minVolume = SymbolInfoDouble(_Symbol, SYMBOL_VOLUME_MIN);
+   double maxVolume = SymbolInfoDouble(_Symbol, SYMBOL_VOLUME_MAX);
+   if(step <= 0.0) step = 0.01;
+   double volume = MathFloor(InpStartLot / step + 1e-8) * step;
+   volume = MathMin(volume, maxVolume);
+   volume = NormalizeDouble(volume, 8);
+   if(volume < minVolume) {
+      result = StringFormat("Lot awal %.4f lebih kecil dari minimum broker %.4f.", InpStartLot, minVolume);
+      return false;
+   }
+   trade.SetAsyncMode(false);
+   bool sent = isBuy ? trade.Buy(volume, _Symbol, 0, 0, 0, InpTradeComment) : trade.Sell(volume, _Symbol, 0, 0, 0, InpTradeComment);
+   uint code = trade.ResultRetcode();
+   bool ok = sent && (code == TRADE_RETCODE_DONE || code == TRADE_RETCODE_PLACED);
+   result = ok ? StringFormat("Order %s dikirim dengan lot %.4f.", isBuy ? "BUY" : "SELL", volume) :
+      StringFormat("Order ditolak broker: %u %s", code, trade.ResultRetcodeDescription());
+   return ok;
+}
+
+bool PilotClosePositions(const int direction, string &result)
+{
+   int closed = 0;
+   int failures = 0;
+   trade.SetAsyncMode(false);
+   for(int i = PositionsTotal() - 1; i >= 0; i--) {
+      ulong ticket = PositionGetTicket(i);
+      if(ticket == 0 || !PositionSelectByTicket(ticket)) continue;
+      if(PositionGetString(POSITION_SYMBOL) != _Symbol || (ulong)PositionGetInteger(POSITION_MAGIC) != InpMagicNumber) continue;
+      long type = PositionGetInteger(POSITION_TYPE);
+      if(direction >= 0 && type != direction) continue;
+      bool sent = trade.PositionClose(ticket);
+      uint code = trade.ResultRetcode();
+      if(sent && code == TRADE_RETCODE_DONE) closed++;
+      else {
+         failures++;
+         PrintFormat("MT5 Pilot: close ticket %I64u gagal: %u %s", ticket, code, trade.ResultRetcodeDescription());
+      }
+   }
+   virtualBuyTriggerPrice = 0.0;
+   virtualSellTriggerPrice = 0.0;
+   virtualHedgingTriggerPrice = 0.0;
+   virtualTrailingLockPrice = 0.0;
+   DeleteVirtualLines();
+   result = StringFormat("Posisi ditutup: %d; gagal: %d.", closed, failures);
+   return failures == 0;
+}
+
+void PilotResetStatistics()
+{
+   PilotMaxFloatBuy = 0.0;
+   PilotMaxFloatSell = 0.0;
+   PilotMaxDrawdownBuy = 0.0;
+   PilotMaxDrawdownSell = 0.0;
+}
+
+void PilotSendTelemetry()
+{
+   double buyFloat = 0.0, sellFloat = 0.0;
+   int openPositions = 0;
+   for(int i = PositionsTotal() - 1; i >= 0; i--) {
+      ulong ticket = PositionGetTicket(i);
+      if(ticket == 0 || !PositionSelectByTicket(ticket)) continue;
+      if(PositionGetString(POSITION_SYMBOL) != _Symbol || (ulong)PositionGetInteger(POSITION_MAGIC) != InpMagicNumber) continue;
+      double value = PositionGetDouble(POSITION_PROFIT) + PositionGetDouble(POSITION_SWAP);
+      if(PositionGetInteger(POSITION_TYPE) == POSITION_TYPE_BUY) buyFloat += value;
+      else sellFloat += value;
+      openPositions++;
+   }
+   PilotMaxFloatBuy = MathMax(PilotMaxFloatBuy, buyFloat);
+   PilotMaxFloatSell = MathMax(PilotMaxFloatSell, sellFloat);
+   PilotMaxDrawdownBuy = MathMax(PilotMaxDrawdownBuy, MathAbs(MathMin(0.0, buyFloat)));
+   PilotMaxDrawdownSell = MathMax(PilotMaxDrawdownSell, MathAbs(MathMin(0.0, sellFloat)));
+   double floating = buyFloat + sellFloat;
+   string status = isTargetHitStatus ? "TARGET HIT" : (isAutoTradingActive ? "ACTIVE" : "MANUAL");
+   string currency = AccountInfoString(ACCOUNT_CURRENCY);
+   StringToUpper(currency);
+   if(StringLen(currency) < 3 || StringLen(currency) > 8) currency = "USD";
+   double rate = MathMax(InpUSDIDRRate, 0.0001);
+   string mode = isAutoTradingActive ? "auto" : "manual";
+   string displayCurrency = CurrentCurrencyMode == 1 ? "CENT" : (CurrentCurrencyMode == 2 ? "IDR" : "USD");
+   string body = "{\"accountName\":\"" + PilotJsonEscape(AccountInfoString(ACCOUNT_NAME)) +
+      "\",\"login\":" + IntegerToString((long)AccountInfoInteger(ACCOUNT_LOGIN)) +
+      ",\"serverName\":\"" + PilotJsonEscape(AccountInfoString(ACCOUNT_SERVER)) +
+      "\",\"balance\":" + DoubleToString(AccountInfoDouble(ACCOUNT_BALANCE), 2) +
+      ",\"equity\":" + DoubleToString(AccountInfoDouble(ACCOUNT_EQUITY), 2) +
+      ",\"maxDdBuy\":" + DoubleToString(PilotMaxDrawdownBuy, 2) +
+      ",\"maxDdSell\":" + DoubleToString(PilotMaxDrawdownSell, 2) +
+      ",\"basketSlSet\":" + DoubleToString(InpBasketSL_USD, 2) +
+      ",\"basketSlType\":\"money\",\"dailyTargetSet\":" + DoubleToString(InpTargetProfitUSD, 2) +
+      ",\"basketTpSet\":" + DoubleToString(InpTargetProfitUSD, 2) +
+      ",\"minimumBalanceSet\":10" +
+      ",\"maxFloatBuy\":" + DoubleToString(PilotMaxFloatBuy, 2) +
+      ",\"maxFloatSell\":" + DoubleToString(PilotMaxFloatSell, 2) +
+      ",\"runningFloat\":" + DoubleToString(floating, 2) +
+      ",\"openPositions\":" + IntegerToString(openPositions) +
+      ",\"pendingOrders\":0,\"eaPanel\":\"hedgingtrap\"" +
+      ",\"eaStatus\":\"" + PilotJsonEscape(status) + "\",\"profit\":" + DoubleToString(GetClosedProfitInBase(), 2) +
+      ",\"floatingProfit\":" + DoubleToString(floating, 2) +
+      ",\"running\":" + (isAutoTradingActive && !isTargetHitStatus ? "true" : "false") +
+      ",\"isCentAccount\":" + (IsCentAccount() ? "true" : "false") +
+      ",\"displayCurrency\":\"" + displayCurrency + "\",\"displayRate\":" + DoubleToString(rate, 4) +
+      ",\"eaMode\":\"" + mode + "\",\"currency\":\"" + currency + "\",\"latencyMs\":" + IntegerToString(LastPilotLatencyMs) + "}";
+   string response = "";
+   uint started = GetTickCount();
+   int code = PilotHttp("POST", "/telemetry", body, response);
+   uint elapsed = GetTickCount() - started;
+   if(code >= 200 && code < 300) {
+      LastPilotLatencyMs = (int)MathMin(elapsed, 60000);
+      if(PilotJsonBool(response, "autoBlocked", false)) {
+         isAutoTradingActive = false;
+         PilotModeSynced = true;
+         Print("MT5 Pilot: server menolak AUTO berdasarkan validasi saldo; EA kembali ke MANUAL. ", PilotJsonString(response, "error"));
+         RefreshDashboardUI();
+      }
+   } else if(code >= 400) PrintFormat("MT5 Pilot: telemetry ditolak (HTTP %d).", code);
+}
+
+void PilotPollCommands()
+{
+   string response = "";
+   int inputTelemetry = PilotNormalizeInterval(InputPengirimanInfoKePilotMs);
+   int inputPolling = PilotNormalizeInterval(InputPengecekanPerintahPilotMs);
+   string body = "{\"telemetryIntervalMs\":" + IntegerToString(inputTelemetry) +
+      ",\"pollIntervalMs\":" + IntegerToString(inputPolling) +
+      ",\"applyInputIntervals\":" + (PilotInputIntervalsPending ? "true" : "false") + "}";
+   int code = PilotHttp("POST", "/commands/next", body, response);
+   if(code != 200) {
+      if(code >= 400) PrintFormat("MT5 Pilot: polling command gagal (HTTP %d).", code);
+      return;
+   }
+   int requestedTelemetry = (int)PilotJsonNumber(response, "telemetryIntervalMs", PilotTelemetryIntervalMs);
+   int requestedPolling = (int)PilotJsonNumber(response, "pollIntervalMs", PilotPollingIntervalMs);
+   if(requestedTelemetry == 500 || requestedTelemetry == 1000 || requestedTelemetry == 2000) PilotTelemetryIntervalMs = requestedTelemetry;
+   if(requestedPolling == 500 || requestedPolling == 1000 || requestedPolling == 2000) PilotPollingIntervalMs = requestedPolling;
+   if(PilotInputIntervalsPending && requestedTelemetry == inputTelemetry && requestedPolling == inputPolling) {
+      PilotRememberIntervals();
+      PilotInputIntervalsPending = false;
+   }
+   if(!PilotModeSynced) {
+      string serverMode = PilotJsonString(response, "eaMode");
+      if(serverMode != "auto" && serverMode != "manual") return;
+      if(serverMode == "auto") {
+         string reason = "";
+         if(!PilotTryEnableAuto(reason)) Print("MT5 Pilot: pemulihan AUTO dari server ditolak. ", reason);
+      } else isAutoTradingActive = false;
+      PilotModeSynced = true;
+      RefreshDashboardUI();
+   }
+   string commandId = PilotJsonString(response, "commandId");
+   string action = PilotJsonString(response, "action");
+   if(commandId == "" || action == "") return;
+   string dedupeKey = "MTPH_" + IntegerToString((long)AccountInfoInteger(ACCOUNT_LOGIN)) + "_" + StringSubstr(commandId, MathMax(0, StringLen(commandId) - 12));
+   if(GlobalVariableCheck(dedupeKey)) {
+      PilotAck(commandId, "failed", "Perintah duplikat ditahan setelah EA dimulai ulang.");
+      return;
+   }
+   if(!PilotAck(commandId, "accepted", "Perintah diterima HedgingTrap-Pilot.")) return;
+   GlobalVariableSet(dedupeKey, (double)TimeCurrent());
+   string result = "";
+   bool success = false;
+   if(action == "manual") {
+      isAutoTradingActive = false;
+      PilotModeSynced = true;
+      success = true;
+      result = "Mode Manual aktif. Manajemen posisi dan pengaman strategi tetap berjalan.";
+   } else if(action == "auto") {
+      string reason = "";
+      success = PilotTryEnableAuto(reason);
+      result = success ? "Mode Auto aktif." : "Mode Auto ditolak: " + reason;
+   } else if(action == "buy" || action == "sell") {
+      success = PilotOpenMarketOrder(action == "buy", result);
+   } else if(action == "close_buy" || action == "close_sell" || action == "close_all") {
+      isAutoTradingActive = false;
+      PilotModeSynced = true;
+      int direction = action == "close_buy" ? POSITION_TYPE_BUY : (action == "close_sell" ? POSITION_TYPE_SELL : -1);
+      success = PilotClosePositions(direction, result);
+   } else if(action == "reset") {
+      resetHistoryTime = TimeCurrent();
+      maxDrawdownToday = GetTotalPositionsProfitInBase();
+      isTargetHitStatus = false;
+      targetHitDay = -1;
+      PilotResetStatistics();
+      success = true;
+      result = "Statistik profit dan state HedgingTrap direset.";
+   } else if(action == "config") {
+      result = "Konfigurasi strategi HedgingTrap tidak dapat diubah melalui editor Fast-Grid; ubah input di MT5.";
+   } else result = "Aksi tidak dikenal; tidak ada order dikirim.";
+   RefreshDashboardUI();
+   bool ackConfirmed = PilotAck(commandId, success ? "succeeded" : "failed", result);
+   if(action == "auto" && success && !ackConfirmed) {
+      isAutoTradingActive = false;
+      PilotModeSynced = true;
+      result = "API tidak mengonfirmasi AUTO; EA kembali ke MANUAL.";
+      RefreshDashboardUI();
+   }
+   Print("MT5 Pilot: ", result);
 }
 
 void RefreshDashboardUI()

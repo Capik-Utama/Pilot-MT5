@@ -92,6 +92,7 @@ type Account = {
   }[];
 };
 function eaCardTitle(account: Account) {
+  if (account.ea_panel === "hedgingtrap") return "HedgingTrap-Pilot";
   const config = account.ea_config ?? {};
   const isTrendByCapik =
     account.ea_panel === "trend-by-capik" ||
@@ -1232,6 +1233,10 @@ ${serializedBody ?? ""}`).byteLength;
 
   const openConfigEditor = (account: Account) => {
     if (!canWrite) return;
+    if (account.ea_panel === "hedgingtrap") {
+      toast.error("Parameter strategi HedgingTrap diatur melalui input EA di MT5.");
+      return;
+    }
     setEditingAccount(account);
     setEditingAccountLabel(account.label);
     setEditingTelemetryIntervalMs(
@@ -1259,6 +1264,10 @@ ${serializedBody ?? ""}`).byteLength;
       return;
     }
     if (!editingAccount || savingPollInterval) return;
+    if (editingAccount.ea_panel === "hedgingtrap") {
+      toast.error("Editor Fast-Grid tidak dapat mengubah parameter HedgingTrap.");
+      return;
+    }
     if (Object.values(editingConfig).some(value => value === "")) {
       toast.error(
         "Parameter yang dikosongkan belum dapat dikirim. Isi nilainya kembali sebelum menyimpan."
@@ -1922,6 +1931,8 @@ ${serializedBody ?? ""}`).byteLength;
             <div className="pilot-account-list">
               {filteredAccounts.map(account => {
                 const online = account.connection_status === "online";
+                const isHedgingTrap = account.ea_panel === "hedgingtrap";
+                const canEditEaConfig = canWrite && !isHedgingTrap;
                 const disabled =
                   !canUseCardActions ||
                   !online ||
@@ -1946,7 +1957,7 @@ ${serializedBody ?? ""}`).byteLength;
                     </div>
                     <article className="pilot-account-card">
                     <div className="pilot-account-header">
-                        {canWrite ? (
+                        {canEditEaConfig ? (
                           <button
                             type="button"
                             className="pilot-account-title pilot-edit-title"
@@ -1965,6 +1976,11 @@ ${serializedBody ?? ""}`).byteLength;
                           </div>
                         )}
                       </div>
+                      {isHedgingTrap && (
+                        <div className="pilot-readonly-note">
+                          PARAMETER STRATEGI DIATUR DI MT5 · editor Fast-Grid tidak kompatibel
+                        </div>
+                      )}
                       {!canUseCardActions && (
                         <div className="pilot-readonly-note">
                           AKSES READ ONLY · tombol aksi dinonaktifkan

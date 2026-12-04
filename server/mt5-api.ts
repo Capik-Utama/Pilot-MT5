@@ -161,7 +161,10 @@ const autoBalanceError = (account: Obj, minimumBalance?: number): string | null 
   const lastSeen = date(account.lastSeenAt);
   if (!lastSeen || Date.now() - lastSeen.getTime() > ONLINE_WINDOW_MS)
     return "AUTO requires fresh balance telemetry; wait for the next EA update.";
-  const threshold = minimumBalance ?? minimumAutoBalance(account.eaConfig);
+  const threshold = minimumBalance ??
+    (account.eaPanel === "hedgingtrap"
+      ? DEFAULT_MINIMUM_AUTO_BALANCE
+      : minimumAutoBalance(account.eaConfig));
   const check = checkMinimumAutoBalance(
     account.balance,
     account.currency,
@@ -818,6 +821,8 @@ export function registerMt5ApiRoutes(app: Express) {
           return fail(res, 400, "Invalid EA configuration.");
         const a = await ownAccount(config[1]);
         if (!a) return fail(res, 404, "Account not found.");
+        if (a.eaPanel === "hedgingtrap")
+          return fail(res, 409, "HedgingTrap strategy parameters are managed in MT5, not through the Fast-Grid configuration editor.");
         if (
           !a.lastSeenAt ||
           Date.now() - (date(a.lastSeenAt)?.getTime() || 0) > ONLINE_WINDOW_MS
@@ -997,6 +1002,7 @@ export function registerMt5ApiRoutes(app: Express) {
           !b ||
           nums.some(k => !finite(b[k], -1e12, 1e15)) ||
           (b.eaConfig !== undefined && !validEaConfig(b.eaConfig)) ||
+          (b.eaConfig !== undefined && (acct.eaPanel === "hedgingtrap" || b.eaPanel === "hedgingtrap")) ||
           (b.openPositions !== undefined &&
             (!Number.isInteger(b.openPositions) ||
               b.openPositions < 0 ||
@@ -1079,7 +1085,9 @@ export function registerMt5ApiRoutes(app: Express) {
             }
           }
           const effectiveConfig =
-            sync && b.eaConfig !== undefined
+            b.eaPanel === "hedgingtrap" || currentAccount.eaPanel === "hedgingtrap"
+              ? null
+              : sync && b.eaConfig !== undefined
               ? {
                   ...(currentAccount.eaConfig ?? {}),
                   ...b.eaConfig,
@@ -1145,6 +1153,8 @@ export function registerMt5ApiRoutes(app: Express) {
             lastSeenAt: new Date(),
             updatedAt: new Date(),
           };
+          if (b.eaPanel === "hedgingtrap" || currentAccount.eaPanel === "hedgingtrap")
+            update.eaConfig = null;
           if (sync && b.eaConfig !== undefined)
             update.eaConfig = {
               ...b.eaConfig,
