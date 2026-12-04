@@ -36,7 +36,7 @@ input int      InpHedgingDistance        = 2500;             // Jarak Hedging Vi
 
 input group "=== Trailing / SL+ Settings ==="
 input int      InpTrailingAwal           = 1000;             // Trailing Awal (jika tidak ada hedging)
-input int      InpTrailingAwalLock       = 500;              // Trailing Awal Lock (jarak kunci dari harga)
+input int      InpTrailingAwalLock       = 5000;              // Trailing Awal Lock (jarak kunci dari harga)
 input int      InpTrailingHedging        = 1000;              // Trailing Hedging (jika ada hedging, dari BEP)
 input int      InpTrailingHedgingLock    = 500;              // Trailing Hedging Lock (jarak kunci dari BEP)
 
@@ -915,7 +915,7 @@ void CreateDashboard()
       ObjectSetInteger(0, bgName, OBJPROP_BACK, false); 
    }
 
-   CreateUILabel("Header", "*HedgingTrap-Pilot*", 240, 16, clrLime, 18, true);
+   CreateUILabel("Header", "*Hedging-By-Capik*", 240, 16, clrLime, 18, true);
 
    CreateUIButton("BtnManual", "MANUAL", 240, 50, 105, 22, (!isAutoTradingActive ? clrLime : clrGray), clrWhite, 12);
    CreateUIButton("BtnAuto", "AUTO", 115, 50, 105, 22, (isAutoTradingActive ? clrLime : clrGray), clrWhite, 12);
