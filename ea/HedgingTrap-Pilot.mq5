@@ -1002,7 +1002,7 @@ void CreateDashboard()
    CreateUILabel("TargetProfitSet", "Target Harian: 0", 235, 190, clrLime, 10, true);
    CreateUILabel("PendingOrders", "Posisi Aktiv: 0", 235, 210, clrWhite, 10, true);
    CreateUILabel("MaxFloat", "Max DD: 0", 235, 230, clrDeepSkyBlue, 11, true);
-   CreateUILabel("Running", "Running: 0", 235, 250, clrYellow, 11, true);
+   CreateUILabel("Running", "Running: 0", 235, 250, clrLime, 11, true);
    CreateUILabel("Profit", "Profit: 0", 235, 270, clrLime, 12, true);
    
    // Label Status (Warna Putih)

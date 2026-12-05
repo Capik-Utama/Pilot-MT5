@@ -992,7 +992,7 @@ void CreateDashboard()
    CreateUILabel("BasketSLSet", "Target SL: 0", 235, 206, clrYellow, 10, true);
    CreateUILabel("MaxFloatDD", "Max Float/DD: 0", 235, 224, clrLightSkyBlue, 11, true);
    CreateUILabel("PendingOrders", "Pending Orders: 0", 235, 242, clrDodgerBlue, 11, true);
-   CreateUILabel("Running", "Running: 0", 235, 260, clrYellow, 12, true);
+   CreateUILabel("Running", "Running: 0", 235, 260, clrLime, 12, true);
    CreateUILabel("Profit", "Profit: 0", 235, 280, clrRed, 16, true);
    CreateUILabel("Status", "Status: ACTIVE", 235, 298, clrWhite, 10, true);
 
@@ -1027,7 +1027,7 @@ void RefreshDashboardUI()
 
    double curProfBase = GetTotalPositionsProfitInBase();
    ObjectSetString(0, UIPrefix + "Running", OBJPROP_TEXT, "Running: " + FormatCurrency(curProfBase));
-   ObjectSetInteger(0, UIPrefix + "Running", OBJPROP_COLOR, clrYellow);
+   ObjectSetInteger(0, UIPrefix + "Running", OBJPROP_COLOR, (curProfBase >= 0 ? clrLime : clrYellow));
 
    double closedProfBase = GetClosedProfitInBase();
    ObjectSetString(0, UIPrefix + "Profit", OBJPROP_TEXT, "Profit: " + FormatCurrency(closedProfBase));

@@ -429,7 +429,7 @@ void CreateDashboard() {
    CreateUILabel("DailyTargetSet", "Daily Target Set: 0", 235, 224, clrLime, 10, true);
    CreateUILabel("MaxFloatBuy", "Max Float Buy: 0", 235, 242, clrLightSkyBlue, 11, true);
    CreateUILabel("MaxFloatSell", "Max Float Sell: 0", 235, 260, clrLightSkyBlue, 11, true);
-   CreateUILabel("Running", "Running: 0", 235, 278, clrYellow, 12, true);
+   CreateUILabel("Running", "Running: 0", 235, 278, clrLime, 12, true);
    CreateUILabel("Profit", "Profit: 0", 235, 298, clrLime, 16, true);
    CreateUILabel("Status", "Status: ACTIVE", 235, 326, clrWhite, 10, true);
 
