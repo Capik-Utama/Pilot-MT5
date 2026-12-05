@@ -789,7 +789,7 @@ void OnChartEvent(const int id, const long &lparam, const double &dparam, const 
       else if(sparam == UIPrefix + "BtnReset") 
       {
          resetHistoryTime = TimeCurrent();
-         maxDrawdownToday = GetTotalPositionsProfitInBase(); 
+         maxDrawdownToday = 0.0;
          isTargetHitStatus = false;
          targetHitDay = -1;
       }
@@ -1438,8 +1438,8 @@ void PilotSendTelemetry()
       ",\"serverName\":\"" + PilotJsonEscape(AccountInfoString(ACCOUNT_SERVER)) +
       "\",\"balance\":" + DoubleToString(AccountInfoDouble(ACCOUNT_BALANCE), 2) +
       ",\"equity\":" + DoubleToString(AccountInfoDouble(ACCOUNT_EQUITY), 2) +
-      ",\"maxDdBuy\":" + DoubleToString(PilotMaxDrawdownBuy, 2) +
-      ",\"maxDdSell\":" + DoubleToString(PilotMaxDrawdownSell, 2) +
+      ",\"maxDdBuy\":" + DoubleToString(maxDrawdownToday, 2) +
+      ",\"maxDdSell\":" + DoubleToString(maxDrawdownToday, 2) +
       ",\"basketSlSet\":" + DoubleToString(HTBasketSL_USD, 2) +
       ",\"basketSlType\":\"money\",\"dailyTargetSet\":" + DoubleToString(HTTargetProfitUSD, 2) +
       ",\"basketTpSet\":" + DoubleToString(HTTargetProfitUSD, 2) +
@@ -1533,7 +1533,7 @@ void PilotPollCommands()
       success = PilotClosePositions(direction, result);
    } else if(action == "reset") {
       resetHistoryTime = TimeCurrent();
-      maxDrawdownToday = GetTotalPositionsProfitInBase();
+      maxDrawdownToday = 0.0;
       isTargetHitStatus = false;
       targetHitDay = -1;
       PilotResetStatistics();
@@ -1570,7 +1570,7 @@ void RefreshDashboardUI()
    int totalActivePositions = GetActivePositionCount();
    ObjectSetString(0, UIPrefix + "PendingOrders", OBJPROP_TEXT, "Posisi Aktiv: " + IntegerToString(totalActivePositions));
 
-   double maxDd = MathMin(PilotMaxDrawdownBuy, PilotMaxDrawdownSell);
+   double maxDd = maxDrawdownToday;
    ObjectSetString(0, UIPrefix + "MaxFloat", OBJPROP_TEXT, "Max DD: " + FormatCurrency(maxDd));
 
    double curProfBase = GetTotalPositionsProfitInBase();
