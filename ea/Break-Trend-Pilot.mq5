@@ -33,10 +33,10 @@ input int InputPengirimanInfoKePilotMs = 1000;
 input int InputPengecekanPerintahPilotMs = 1000;
 
 input group "=== Grid & Order Settings ==="
-input int      InpGridDistance    = 500;     // Order Distance (in Points)
-input int      InpMaxLevels       = 100;     // Max Grid Levels per side
+input int      InpGridDistance    = 250;     // Order Distance (in Points)
+input int      InpMaxLevels       = 25;     // Max Grid Levels per side
 input double   InpStartLot        = 0.01;   // Starting Lot Size
-input double   InpLotMultiplier   = 1.5;    // Martingale Lot Multiplier
+input double   InpLotMultiplier   = 1.2;    // Martingale Lot Multiplier
 input ulong    InpMagicNumber     = 888123; // Magic Number
 
 input group "=== Global Basket Money Management ==="
@@ -46,8 +46,8 @@ input double   InpTargetProfitUSD = 0;    // Target Profit Harian (mata uang aku
 
 input group "=== Trailing Stop Basket ==="
 input bool     InpUseTrailing     = true;   // Aktifkan Trailing Basket
-input double   InpTrailingStartPoint= 1500;    // Trailing Basket mulai (point)
-input double   InpTrailingStepPoint = 500;    // Jarak Trailing (point)
+input double   InpTrailingStartPoint= 500;    // Trailing Basket mulai (point)
+input double   InpTrailingStepPoint = 250;    // Jarak Trailing (point)
 
 input group "=== Pengaturan Mata Uang Panel ==="
 input ENUM_DISPLAY_CURRENCY InpDisplayCurrency = CURR_IDR; // Default mata uang panel
@@ -56,7 +56,7 @@ input double    InpUSDIDRRate     = 18000.0; // Kurs USD ke IDR
 input group "== Pengaturan Waktu (SERVER TIME) =="
 input bool   InpUseTimer      = true;
 input int    InpStartHour     = 0;
-input int    InpStartMinute   = 5;
+input int    InpStartMinute   = 0;
 input int    InpEndHour       = 22;
 input int    InpEndMinute     = 0;
 
