@@ -320,12 +320,12 @@ int OnInit()
    BT_StartLot = InpStartLot;
    BT_LotMultiplier = InpLotMultiplier;
    BT_MinBalanceUSD = InpMinBalanceUSD;
-   BT_BasketTP_USD = InpBasketTP_USD;
+   BT_BasketTP_USD = InpBasketTP_Point;
    BT_BasketSL_USD = InpBasketSL_USD;
    BT_TargetProfitUSD = InpTargetProfitUSD;
    BT_UseTrailing = InpUseTrailing;
-   BT_TrailingStartUSD = InpTrailingStartUSD;
-   BT_TrailingStepUSD = InpTrailingStepUSD;
+   BT_TrailingStartUSD = InpTrailingStartPoint;
+   BT_TrailingStepUSD = InpTrailingStepPoint;
    BT_USDIDRRate = InpUSDIDRRate;
    BT_MagicNumber = InpMagicNumber;
    BT_UseTimer = InpUseTimer;
