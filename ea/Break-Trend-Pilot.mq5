@@ -990,15 +990,13 @@ void CreateDashboard()
 
    CreateUILabel("MinBalance", "Saldo Minimal: 0", 235, 188, clrDodgerBlue, 10, true);
    CreateUILabel("BasketSLSet", "Target SL: 0", 235, 206, clrYellow, 10, true);
-   
-   CreateUILabel("MaxFloatDD", "Max Float/DD: 0", 235, 242, clrLightSkyBlue, 11, true);
-   
-   CreateUILabel("PendingOrders", "Pending Orders: 0", 235, 260, clrDodgerBlue, 11, true);
-   CreateUILabel("Running", "Running: 0", 235, 278, clrYellow, 12, true);
-   CreateUILabel("Profit", "Profit: 0", 235, 298, clrRed, 16, true);
-   CreateUILabel("Status", "Status: ACTIVE", 235, 326, clrWhite, 10, true);
+   CreateUILabel("MaxFloatDD", "Max Float/DD: 0", 235, 224, clrLightSkyBlue, 11, true);
+   CreateUILabel("PendingOrders", "Pending Orders: 0", 235, 242, clrDodgerBlue, 11, true);
+   CreateUILabel("Running", "Running: 0", 235, 260, clrYellow, 12, true);
+   CreateUILabel("Profit", "Profit: 0", 235, 280, clrRed, 16, true);
+   CreateUILabel("Status", "Status: ACTIVE", 235, 298, clrWhite, 10, true);
 
-   CreateUIButton("BtnReset", "RESET & RESTART GRID", 230, 346, 220, 24, clrBlue, clrWhite, 12);
+   CreateUIButton("BtnReset", "RESET & RESTART GRID", 230, 318, 220, 24, clrBlue, clrWhite, 12);
 
    UpdateCurrencyButtonsUI();
 }
