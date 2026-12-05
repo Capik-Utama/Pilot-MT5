@@ -31,13 +31,13 @@ input ulong    InpMagicNumber              = 888123;        // Magic Number
 input group "=== Distance & Lot Settings ==="
 input int      InpInitialPendingDistance = 250;              // Jarak Trigger Awal Virtual (poin)
 input double   InpStartLot               = 0.01;            // Lot Awal
-input double   InpLotMultiplier          = 2;             // Kelipatan lot Hedging
+input double   InpLotMultiplier          = 1.2;             // Kelipatan lot Hedging
 input int      InpHedgingDistance        = 500;             // Jarak Hedging Virtual (poin)
 
 input group "=== Trailing / SL+ Settings ==="
 input int      InpTrailingAwal           = 1000;             // Trailing Awal (jika tidak ada hedging)
 input int      InpTrailingAwalLock       = 250;              // Trailing Awal Lock (jarak kunci dari harga)
-input int      InpTrailingHedging        = 500;              // Trailing Hedging (jika ada hedging, dari BEP)
+input int      InpTrailingHedging        = 2000;              // Trailing Hedging (jika ada hedging, dari BEP)
 input int      InpTrailingHedgingLock    = 250;              // Trailing Hedging Lock (jarak kunci dari BEP)
 
 input group "=== Risk & Target Settings (USD/USC) ==="
@@ -56,12 +56,12 @@ CTrade         trade;
 string         UIPrefix = "HT_UI_";
 string         LinePrefix = "HT_Line_";
 int            CurrentCurrencyMode = 0; 
-double         InpUsdToIdr = 17000.0;
+double         InpUsdToIdr = 18000.0;
 bool           isAutoTradingActive = true;
 bool           PilotRemoteActive = false;
 bool           PilotModeSynced = false;
 bool           PilotInputIntervalsPending = false;
-int            PilotTelemetryIntervalMs = 500;
+int            PilotTelemetryIntervalMs = 1000;
 int            PilotPollingIntervalMs = 1000;
 uint           LastPilotTelemetryAt = 0;
 uint           LastPilotPollAt = 0;
@@ -70,12 +70,12 @@ string         HTTradeComment = "HedgingTrap";
 ulong          HTMagicNumber = 888123;
 int            HTInitialPendingDistance = 250;
 double         HTStartLot = 0.01;
-double         HTLotMultiplier = 2.5;
-int            HTHedgingDistance = 2500;
+double         HTLotMultiplier = 1.2;
+int            HTHedgingDistance = 500;
 int            HTTrailingAwal = 1000;
-int            HTTrailingAwalLock = 5000;
-int            HTTrailingHedging = 1000;
-int            HTTrailingHedgingLock = 500;
+int            HTTrailingAwalLock = 250;
+int            HTTrailingHedging = 2000;
+int            HTTrailingHedgingLock = 250;
 double         HTBasketSL_USD = 10000;
 double         HTTargetProfitUSD = 0;
 double         HTMinimumAutoBalanceUSD = 10.0;
