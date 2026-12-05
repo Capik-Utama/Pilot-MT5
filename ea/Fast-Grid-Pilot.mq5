@@ -54,7 +54,7 @@ input double    InputTargetHarian = 100000.0;
 input ENUM_AFTER_LOGIC InputSetelahTargetTercapai = SETELAH_STOP_HARI_INI;
 
 input group "== Pengaturan Trailing (POIN) =="
-input ENUM_TS_MODE InputModeTrailing   = MODE_GLOBAL_PER_ARAH;
+input ENUM_TS_MODE InputModeTrailing   = MODE_GLOBAL_SEMUA_ARAH;
 input int        InputMulaiTrailingPoin = 1500;
 input int        InputKunciProfitPoin    = 1000;
 input int        InputLangkahTrailingPoin  = 500;
