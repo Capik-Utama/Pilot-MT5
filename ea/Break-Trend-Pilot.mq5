@@ -413,14 +413,21 @@ double GetTotalPositionsProfitInBase()
    return rawProfit;
 }
 
-double GetTotalPositionsPoints()
+// Menghasilkan pergerakan basket dalam point relatif terhadap BEP basket.
+// Untuk posisi satu arah, rumus ini setara dengan jarak harga sekarang dari
+// weighted-average open price (BEP), dengan bobot volume/lot. Untuk basket
+// campuran BUY dan SELL, hasilnya adalah rata-rata signed movement berbobot
+// lot; ini merepresentasikan pergerakan net basket karena tidak ada satu BEP
+// harga yang valid untuk dua arah berlawanan.
+double GetBasketPointsFromBEP()
 {
    double point = SymbolInfoDouble(_Symbol, SYMBOL_POINT);
    double bid = SymbolInfoDouble(_Symbol, SYMBOL_BID);
    double ask = SymbolInfoDouble(_Symbol, SYMBOL_ASK);
    if(point <= 0.0 || bid <= 0.0 || ask <= 0.0) return 0.0;
 
-   double totalPoints = 0.0;
+   double weightedPoints = 0.0;
+   double totalVolume = 0.0;
    for(int i = PositionsTotal() - 1; i >= 0; i--)
    {
       ulong ticket = PositionGetTicket(i);
@@ -428,13 +435,16 @@ double GetTotalPositionsPoints()
          PositionGetInteger(POSITION_MAGIC) != BT_MagicNumber) continue;
 
       double openPrice = PositionGetDouble(POSITION_PRICE_OPEN);
+      double volume = PositionGetDouble(POSITION_VOLUME);
       long positionType = PositionGetInteger(POSITION_TYPE);
       double movement = positionType == POSITION_TYPE_BUY
          ? (bid - openPrice)
          : (openPrice - ask);
-      totalPoints += movement / point;
+      weightedPoints += (movement / point) * volume;
+      totalVolume += volume;
    }
-   return totalPoints;
+   if(totalVolume <= 0.0) return 0.0;
+   return weightedPoints / totalVolume;
 }
 
 //+------------------------------------------------------------------+
@@ -585,7 +595,7 @@ string FormatCurrency(double amountBase)
 bool ProcessGlobalTP_SL()
 {
    double totalFloatingProfit = GetTotalPositionsProfitInBase();
-   double totalPositionPoints = GetTotalPositionsPoints();
+   double basketPointsFromBEP = GetBasketPointsFromBEP();
 
    if(GetActivePositionCount() == 0)
    {
@@ -595,23 +605,23 @@ bool ProcessGlobalTP_SL()
 
    if (BT_UseTrailing && BT_TrailingStartUSD > 0 && BT_TrailingStepUSD > 0)
    {
-      if (totalPositionPoints >= BT_TrailingStartUSD)
+      // HWM disimpan setelah basket melewati ambang mulai. Setelah aktif,
+      // retrace tetap dievaluasi walaupun sudah turun kembali di bawah ambang.
+      if (basketPointsFromBEP > highWatermarkPoints)
       {
-         if (totalPositionPoints > highWatermarkPoints)
-         {
-            highWatermarkPoints = totalPositionPoints;
-         }
+         highWatermarkPoints = basketPointsFromBEP;
+      }
 
-         if (highWatermarkPoints - totalPositionPoints >= BT_TrailingStepUSD)
-         {
-            globalTPReached = true;
-            CloseAllAndReset(true);
-            return true;
-         }
+      if (highWatermarkPoints >= BT_TrailingStartUSD &&
+          highWatermarkPoints - basketPointsFromBEP >= BT_TrailingStepUSD)
+      {
+         globalTPReached = true;
+         CloseAllAndReset(true);
+         return true;
       }
    }
 
-   if (BT_BasketTP_USD > 0 && totalPositionPoints >= BT_BasketTP_USD)
+   if (BT_BasketTP_USD > 0 && basketPointsFromBEP >= BT_BasketTP_USD)
    {
       globalTPReached = true;
       CloseAllAndReset(true);
