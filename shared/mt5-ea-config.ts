@@ -138,7 +138,6 @@ export const EA_CONFIG_CONTRACTS: Record<EaPanel, ConfigContract> = {
       LotMultiplier: 1.2,
       MagicNumber: 888123,
       MinimumAutoBalanceUSD: 100,
-      BasketTP_USD: 2000,
       BasketSL_USD: 10000,
       TargetProfitUSD: 2000,
       UseTrailing: 1,
@@ -159,7 +158,6 @@ export const EA_CONFIG_CONTRACTS: Record<EaPanel, ConfigContract> = {
       numberField("LotMultiplier", "Pengganda lot"),
       numberField("MagicNumber", "Magic number"),
       numberField("MinimumAutoBalanceUSD", "Saldo minimum (mata uang)"),
-      numberField("BasketTP_USD", "Target TP (point)"),
       numberField("BasketSL_USD", "Target SL (mata uang)"),
       numberField("TargetProfitUSD", "Target profit (mata uang)"),
       selectField("UseTrailing", "Trailing basket", [
@@ -167,7 +165,7 @@ export const EA_CONFIG_CONTRACTS: Record<EaPanel, ConfigContract> = {
         [1, "Aktif"],
       ]),
       numberField("TrailingStartUSD", "Trailing basket (point)"),
-      numberField("TrailingStepUSD", "Jarak trailing (point)"),
+      numberField("TrailingStepUSD", "Jarak trailing (point; 0 = TP global)"),
       selectField("DisplayCurrency", "Mata uang tampilan", currencyOptions),
       numberField("USDIDRRate", "Kurs USD / IDR"),
       selectField("UseTimer", "Batasi jam trading", [
@@ -186,7 +184,6 @@ export const EA_CONFIG_CONTRACTS: Record<EaPanel, ConfigContract> = {
       LotMultiplier: [0.000001, 100],
       MagicNumber: [0, 2147483647],
       MinimumAutoBalanceUSD: [0.01, 1e12],
-      BasketTP_USD: [0, 1e12],
       BasketSL_USD: [0, 1e12],
       TargetProfitUSD: [0, 1e12],
       UseTrailing: [0, 1],

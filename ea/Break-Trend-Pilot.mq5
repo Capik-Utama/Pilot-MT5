@@ -41,7 +41,6 @@ input ulong    InpMagicNumber     = 888123; // Magic Number
 
 input group "=== Global Basket Money Management ==="
 input double   InpMinBalanceUSD   = 100;     // Saldo Minimum (mata uang akun, 0 = Disabled)
-input double   InpBasketTP_Point    = 0;  // Target TP Global Basket (point, 0 = Disabled)
 input double   InpBasketSL_USD    = 10000.0; // Target SL Global Basket (mata uang akun, 0 = Disabled)
 input double   InpTargetProfitUSD = 0;    // Target Profit Harian (mata uang akun, 0 = Disabled)
 
@@ -85,7 +84,6 @@ int    BT_MaxLevels = 0;
 double BT_StartLot = 0.0;
 double BT_LotMultiplier = 0.0;
 double BT_MinBalanceUSD = 0.0;
-double BT_BasketTP_USD = 0.0;
 double BT_BasketSL_USD = 0.0;
 double BT_TargetProfitUSD = 0.0;
 bool   BT_UseTrailing = false;
@@ -320,7 +318,6 @@ int OnInit()
    BT_StartLot = InpStartLot;
    BT_LotMultiplier = InpLotMultiplier;
    BT_MinBalanceUSD = InpMinBalanceUSD;
-   BT_BasketTP_USD = InpBasketTP_Point;
    BT_BasketSL_USD = InpBasketSL_USD;
    BT_TargetProfitUSD = InpTargetProfitUSD;
    BT_UseTrailing = InpUseTrailing;
@@ -603,29 +600,35 @@ bool ProcessGlobalTP_SL()
       return false;
    }
 
-   if (BT_UseTrailing && BT_TrailingStartUSD > 0 && BT_TrailingStepUSD > 0)
+   if (BT_UseTrailing && BT_TrailingStartUSD > 0)
    {
-      // HWM disimpan setelah basket melewati ambang mulai. Setelah aktif,
-      // retrace tetap dievaluasi walaupun sudah turun kembali di bawah ambang.
-      if (basketPointsFromBEP > highWatermarkPoints)
+      // Jarak trailing 0 mengubah trailing basket menjadi TP global berbasis BEP.
+      if (BT_TrailingStepUSD == 0.0)
       {
-         highWatermarkPoints = basketPointsFromBEP;
+         if (basketPointsFromBEP >= BT_TrailingStartUSD)
+         {
+            globalTPReached = true;
+            CloseAllAndReset(true);
+            return true;
+         }
       }
-
-      if (highWatermarkPoints >= BT_TrailingStartUSD &&
-          highWatermarkPoints - basketPointsFromBEP >= BT_TrailingStepUSD)
+      else
       {
-         globalTPReached = true;
-         CloseAllAndReset(true);
-         return true;
-      }
-   }
+         // HWM disimpan setelah basket melewati ambang mulai. Setelah aktif,
+         // retrace tetap dievaluasi walaupun sudah turun kembali di bawah ambang.
+         if (basketPointsFromBEP > highWatermarkPoints)
+         {
+            highWatermarkPoints = basketPointsFromBEP;
+         }
 
-   if (BT_BasketTP_USD > 0 && basketPointsFromBEP >= BT_BasketTP_USD)
-   {
-      globalTPReached = true;
-      CloseAllAndReset(true);
-      return true;
+         if (highWatermarkPoints >= BT_TrailingStartUSD &&
+             highWatermarkPoints - basketPointsFromBEP >= BT_TrailingStepUSD)
+         {
+            globalTPReached = true;
+            CloseAllAndReset(true);
+            return true;
+         }
+      }
    }
 
    if (BT_BasketSL_USD > 0 && totalFloatingProfit <= -MathAbs(BT_BasketSL_USD))
@@ -987,7 +990,6 @@ void CreateDashboard()
 
    CreateUILabel("MinBalance", "Saldo Minimal: 0", 235, 188, clrDodgerBlue, 10, true);
    CreateUILabel("BasketSLSet", "Target SL: 0", 235, 206, clrYellow, 10, true);
-   CreateUILabel("TargetProfitSet", "Target TP: 0 point", 235, 224, clrLime, 10, true);
    
    CreateUILabel("MaxFloatDD", "Max Float/DD: 0", 235, 242, clrLightSkyBlue, 11, true);
    
@@ -1010,7 +1012,6 @@ void RefreshDashboardUI()
 
    string minBalText = "Saldo Minimal: " + (BT_MinBalanceUSD > 0 ? FormatCurrency(GetMinBalanceInBase()) : "DISABLED");
    string slText = "Target SL: " + (BT_BasketSL_USD > 0 ? FormatCurrency(BT_BasketSL_USD) : "DISABLED");
-   string tpText = "Target TP: " + (BT_BasketTP_USD > 0 ? FormatWithDot(BT_BasketTP_USD, 0) + " point" : "DISABLED");
 
    ObjectSetString(0, UIPrefix + "MinBalance", OBJPROP_TEXT, minBalText);
    ObjectSetInteger(0, UIPrefix + "MinBalance", OBJPROP_COLOR, clrDodgerBlue);
@@ -1018,8 +1019,6 @@ void RefreshDashboardUI()
    ObjectSetString(0, UIPrefix + "BasketSLSet", OBJPROP_TEXT, slText);
    ObjectSetInteger(0, UIPrefix + "BasketSLSet", OBJPROP_COLOR, clrYellow);
 
-   ObjectSetString(0, UIPrefix + "TargetProfitSet", OBJPROP_TEXT, tpText);
-   ObjectSetInteger(0, UIPrefix + "TargetProfitSet", OBJPROP_COLOR, clrLime);
 
    ObjectSetString(0, UIPrefix + "MaxFloatDD", OBJPROP_TEXT, "Max Float/DD: " + FormatCurrency(maxDrawdownBase));
    ObjectSetInteger(0, UIPrefix + "MaxFloatDD", OBJPROP_COLOR, clrLightSkyBlue);
@@ -1139,7 +1138,6 @@ string PilotConfigJson()
       ",\"LotMultiplier\":"+DoubleToString(BT_LotMultiplier,8)+
       ",\"MagicNumber\":"+IntegerToString((int)BT_MagicNumber)+
       ",\"MinimumAutoBalanceUSD\":"+DoubleToString(MathMax(BT_MinBalanceUSD,0.01),2)+
-      ",\"BasketTP_USD\":"+DoubleToString(BT_BasketTP_USD,8)+
       ",\"BasketSL_USD\":"+DoubleToString(BT_BasketSL_USD,8)+
       ",\"TargetProfitUSD\":"+DoubleToString(BT_TargetProfitUSD,8)+
       ",\"UseTrailing\":"+(BT_UseTrailing?"1":"0")+
@@ -1182,7 +1180,6 @@ bool PilotApplyConfig(const string json)
    double lotMultiplier=PilotJsonNumber(json,"LotMultiplier",PilotJsonNumber(json,"PenggandaLot",BT_LotMultiplier));
    ulong magic=(ulong)PilotJsonNumber(json,"MagicNumber",BT_MagicNumber);
    double minBalance=PilotJsonNumber(json,"MinimumAutoBalanceUSD",BT_MinBalanceUSD);
-   double basketTP=PilotJsonNumber(json,"BasketTP_USD",BT_BasketTP_USD);
    double basketSL=PilotJsonNumber(json,"BasketSL_USD",PilotJsonNumber(json,"BatasKerugian",BT_BasketSL_USD));
    double target=PilotJsonNumber(json,"TargetProfitUSD",PilotJsonNumber(json,"TargetHarian",BT_TargetProfitUSD));
    bool useTrailing=PilotJsonNumber(json,"UseTrailing",PilotJsonNumber(json,"ModeTrailing",BT_UseTrailing?1:0))>0.5;
@@ -1197,7 +1194,7 @@ bool PilotApplyConfig(const string json)
    int endMinute=(int)PilotJsonNumber(json,"EndMinute",BT_EndMinute);
    if(gridDistance<0||gridDistance>1000000||maxLevels<1||maxLevels>10000||
       startLot<=0||startLot>1000||lotMultiplier<=0||lotMultiplier>100||
-      magic>2147483647||minBalance<0.01||minBalance>1e12||basketTP<0||basketTP>1e12||
+      magic>2147483647||minBalance<0.01||minBalance>1e12||
       basketSL<0||basketSL>1e12||target<0||target>1e12||trailingStart<0||trailingStart>1e12||
       trailingStep<0||trailingStep>1e12||rate<0.0001||rate>1e9||currency<0||currency>2||
       startHour<0||startHour>23||startMinute<0||startMinute>59||endHour<0||endHour>23||endMinute<0||endMinute>59)
@@ -1209,7 +1206,7 @@ bool PilotApplyConfig(const string json)
    }
    BT_GridDistance=gridDistance; BT_MaxLevels=maxLevels; BT_StartLot=startLot;
    BT_LotMultiplier=lotMultiplier; BT_MinBalanceUSD=minBalance;
-   BT_BasketTP_USD=basketTP; BT_BasketSL_USD=basketSL; BT_TargetProfitUSD=target;
+   BT_BasketSL_USD=basketSL; BT_TargetProfitUSD=target;
    BT_UseTrailing=useTrailing; BT_TrailingStartUSD=trailingStart; BT_TrailingStepUSD=trailingStep;
    BT_USDIDRRate=rate; BT_MagicNumber=magic; BT_UseTimer=useTimer;
    BT_StartHour=startHour; BT_StartMinute=startMinute; BT_EndHour=endHour; BT_EndMinute=endMinute;
@@ -1235,7 +1232,7 @@ void PilotSendTelemetry()
       ",\"maxDdSell\":0,\"basketSlSet\":"+DoubleToString(BT_BasketSL_USD,2)+",\"basketSlType\":\"money\",\"dailyTargetSet\":"+DoubleToString(BT_TargetProfitUSD,2)+
       ",\"maxFloatBuy\":0,\"maxFloatSell\":0,\"runningFloat\":"+DoubleToString(floating,2)+",\"openPositions\":"+IntegerToString(GetActivePositionCount())+
       ",\"eaPanel\":\"trend-by-capik\",\"minimumBalanceSet\":"+DoubleToString(GetMinBalanceInBase(),2)+
-      ",\"basketTpSet\":"+DoubleToString(BT_BasketTP_USD,2)+",\"basketTpType\":\"points\",\"pendingOrders\":"+IntegerToString(GetPendingOrderCount())+
+      ",\"basketTpSet\":0,\"basketTpType\":\"disabled\",\"pendingOrders\":"+IntegerToString(GetPendingOrderCount())+
       ",\"eaStatus\":\""+status+"\",\"profit\":"+DoubleToString(GetTodayClosedProfitInBase(),2)+",\"floatingProfit\":"+DoubleToString(floating,2)+
       ",\"running\":"+(isAutoTradingActive?"true":"false")+",\"isCentAccount\":"+(IsCentAccount()?"true":"false")+
       ",\"displayCurrency\":\""+(CurrentCurrencyMode==1?"CENT":CurrentCurrencyMode==2?"IDR":"USD")+"\",\"displayRate\":"+DoubleToString(BT_USDIDRRate,2)+

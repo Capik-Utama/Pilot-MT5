@@ -308,11 +308,6 @@ function AccountTelemetry({
     : account.basket_sl_set > 0
       ? showMoney(account.basket_sl_set)
       : "DISABLED";
-  const trendBasketTpDisplay = !account.telemetry_received
-    ? "—"
-    : account.basket_tp_set > 0
-      ? `${Math.round(account.basket_tp_set)} point`
-      : "DISABLED";
   const trendMaxFloatDdDisplay = !account.telemetry_received
     ? "—"
     : finiteNumber(account.max_dd_buy) === null
@@ -410,10 +405,6 @@ function AccountTelemetry({
           <div className="metric-sl">
             <span>Target SL</span>
             <strong>{trendBasketSlDisplay}</strong>
-          </div>
-          <div className="metric-target">
-            <span>Target TP (point)</span>
-            <strong>{trendBasketTpDisplay}</strong>
           </div>
           <div className="metric-float-buy">
             <span>Max Float/DD</span>
