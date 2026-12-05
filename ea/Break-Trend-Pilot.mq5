@@ -33,32 +33,32 @@ input int InputPengirimanInfoKePilotMs = 1000;
 input int InputPengecekanPerintahPilotMs = 1000;
 
 input group "=== Grid & Order Settings ==="
-input int      InpGridDistance    = 1000;     // Order Distance (in Points)
-input int      InpMaxLevels       = 50;     // Max Grid Levels per side
-input double   InpStartLot        = 0.03;   // Starting Lot Size
-input double   InpLotMultiplier   = 1.2;    // Martingale Lot Multiplier
+input int      InpGridDistance    = 500;     // Order Distance (in Points)
+input int      InpMaxLevels       = 100;     // Max Grid Levels per side
+input double   InpStartLot        = 0.01;   // Starting Lot Size
+input double   InpLotMultiplier   = 1.5;    // Martingale Lot Multiplier
 input ulong    InpMagicNumber     = 888123; // Magic Number
 
 input group "=== Global Basket Money Management ==="
 input double   InpMinBalanceUSD   = 100;     // Saldo Minimum (mata uang akun, 0 = Disabled)
-input double   InpBasketTP_USD    = 2000.0;  // Target TP Global Basket (point, 0 = Disabled)
+input double   InpBasketTP_Point    = 0;  // Target TP Global Basket (point, 0 = Disabled)
 input double   InpBasketSL_USD    = 10000.0; // Target SL Global Basket (mata uang akun, 0 = Disabled)
-input double   InpTargetProfitUSD = 2000;    // Target Profit Harian (mata uang akun, 0 = Disabled)
+input double   InpTargetProfitUSD = 0;    // Target Profit Harian (mata uang akun, 0 = Disabled)
 
 input group "=== Trailing Stop Basket ==="
 input bool     InpUseTrailing     = true;   // Aktifkan Trailing Basket
-input double   InpTrailingStartUSD= 2.0;    // Trailing Basket mulai (point)
-input double   InpTrailingStepUSD = 1.0;    // Jarak Trailing (point)
+input double   InpTrailingStartPoint= 1500;    // Trailing Basket mulai (point)
+input double   InpTrailingStepPoint = 500;    // Jarak Trailing (point)
 
 input group "=== Pengaturan Mata Uang Panel ==="
 input ENUM_DISPLAY_CURRENCY InpDisplayCurrency = CURR_IDR; // Default mata uang panel
 input double    InpUSDIDRRate     = 18000.0; // Kurs USD ke IDR
 
 input group "== Pengaturan Waktu (SERVER TIME) =="
-input bool   InpUseTimer      = false;
+input bool   InpUseTimer      = true;
 input int    InpStartHour     = 0;
 input int    InpStartMinute   = 5;
-input int    InpEndHour       = 23;
+input int    InpEndHour       = 22;
 input int    InpEndMinute     = 0;
 
 // --- GLOBAL VARIABLES ---
