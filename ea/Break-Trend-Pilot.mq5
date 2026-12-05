@@ -34,7 +34,7 @@ input int InputPengecekanPerintahPilotMs = 1000;
 
 input group "=== Grid & Order Settings ==="
 input int      InpGridDistance    = 250;     // Order Distance (in Points)
-input int      InpMaxLevels       = 25;     // Max Grid Levels per side
+input int      InpMaxLevels       = 100;     // Max Grid Levels per side
 input double   InpStartLot        = 0.01;   // Starting Lot Size
 input double   InpLotMultiplier   = 1.2;    // Martingale Lot Multiplier
 input ulong    InpMagicNumber     = 888123; // Magic Number
