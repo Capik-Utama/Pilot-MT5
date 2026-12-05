@@ -328,7 +328,7 @@ function AccountTelemetry({
   const hedgingMaxDd =
     hedgingMaxDdBuy === null && hedgingMaxDdSell === null
       ? null
-      : Math.max(hedgingMaxDdBuy ?? 0, hedgingMaxDdSell ?? 0);
+      : Math.min(hedgingMaxDdBuy ?? 0, hedgingMaxDdSell ?? 0);
   if (isHedgingTrap) {
     return (
       <>

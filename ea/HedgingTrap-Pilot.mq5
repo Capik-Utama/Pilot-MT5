@@ -1420,12 +1420,11 @@ void PilotSendTelemetry()
       else sellFloat += value;
       openPositions++;
    }
-   // Max DD pada panel/telemetry mengikuti kebutuhan Pilot: simpan floating
-   // tertinggi per arah, bukan nilai kerugian floating terbesar.
+   // Max DD menyimpan floating paling negatif (drawdown terdalam) per arah.
    PilotMaxFloatBuy = MathMax(PilotMaxFloatBuy, buyFloat);
    PilotMaxFloatSell = MathMax(PilotMaxFloatSell, sellFloat);
-   PilotMaxDrawdownBuy = MathMax(PilotMaxDrawdownBuy, buyFloat);
-   PilotMaxDrawdownSell = MathMax(PilotMaxDrawdownSell, sellFloat);
+   PilotMaxDrawdownBuy = MathMin(PilotMaxDrawdownBuy, buyFloat);
+   PilotMaxDrawdownSell = MathMin(PilotMaxDrawdownSell, sellFloat);
    double floating = buyFloat + sellFloat;
    string status = isTargetHitStatus ? "TARGET HIT" : (isAutoTradingActive ? "ACTIVE" : "MANUAL");
    string currency = AccountInfoString(ACCOUNT_CURRENCY);
@@ -1571,7 +1570,7 @@ void RefreshDashboardUI()
    int totalActivePositions = GetActivePositionCount();
    ObjectSetString(0, UIPrefix + "PendingOrders", OBJPROP_TEXT, "Posisi Aktiv: " + IntegerToString(totalActivePositions));
 
-   double maxDd = MathMax(PilotMaxDrawdownBuy, PilotMaxDrawdownSell);
+   double maxDd = MathMin(PilotMaxDrawdownBuy, PilotMaxDrawdownSell);
    ObjectSetString(0, UIPrefix + "MaxFloat", OBJPROP_TEXT, "Max DD: " + FormatCurrency(maxDd));
 
    double curProfBase = GetTotalPositionsProfitInBase();
