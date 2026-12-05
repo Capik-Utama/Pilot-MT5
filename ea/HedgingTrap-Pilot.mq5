@@ -1420,10 +1420,12 @@ void PilotSendTelemetry()
       else sellFloat += value;
       openPositions++;
    }
+   // Max DD pada panel/telemetry mengikuti kebutuhan Pilot: simpan floating
+   // tertinggi per arah, bukan nilai kerugian floating terbesar.
    PilotMaxFloatBuy = MathMax(PilotMaxFloatBuy, buyFloat);
    PilotMaxFloatSell = MathMax(PilotMaxFloatSell, sellFloat);
-   PilotMaxDrawdownBuy = MathMax(PilotMaxDrawdownBuy, MathAbs(MathMin(0.0, buyFloat)));
-   PilotMaxDrawdownSell = MathMax(PilotMaxDrawdownSell, MathAbs(MathMin(0.0, sellFloat)));
+   PilotMaxDrawdownBuy = MathMax(PilotMaxDrawdownBuy, buyFloat);
+   PilotMaxDrawdownSell = MathMax(PilotMaxDrawdownSell, sellFloat);
    double floating = buyFloat + sellFloat;
    string status = isTargetHitStatus ? "TARGET HIT" : (isAutoTradingActive ? "ACTIVE" : "MANUAL");
    string currency = AccountInfoString(ACCOUNT_CURRENCY);
