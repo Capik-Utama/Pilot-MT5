@@ -962,7 +962,7 @@ void CreateDashboard()
       ObjectSetInteger(0, bgName, OBJPROP_XDISTANCE, 250); 
       ObjectSetInteger(0, bgName, OBJPROP_YDISTANCE, 15);  
       ObjectSetInteger(0, bgName, OBJPROP_XSIZE, 310);     
-      ObjectSetInteger(0, bgName, OBJPROP_YSIZE, 368);     
+      ObjectSetInteger(0, bgName, OBJPROP_YSIZE, 350);
       ObjectSetInteger(0, bgName, OBJPROP_BGCOLOR, clrBlack); 
       ObjectSetInteger(0, bgName, OBJPROP_COLOR, clrDarkGray); 
       ObjectSetInteger(0, bgName, OBJPROP_STATE, false);
