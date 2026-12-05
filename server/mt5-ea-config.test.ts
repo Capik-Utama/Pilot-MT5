@@ -34,6 +34,20 @@ describe("MT5 EA configuration contracts", () => {
     ).toBe(false);
   });
 
+  it("exposes the requested Break-Trend money and point units", () => {
+    const fields = EA_CONFIG_CONTRACTS["trend-by-capik"].fields;
+    expect(fields).toEqual(
+      expect.arrayContaining([
+        ["MinimumAutoBalanceUSD", "Saldo minimum (mata uang)", "number"],
+        ["BasketTP_USD", "Target TP (point)", "number"],
+        ["BasketSL_USD", "Target SL (mata uang)", "number"],
+        ["TargetProfitUSD", "Target profit (mata uang)", "number"],
+        ["TrailingStartUSD", "Trailing basket (point)", "number"],
+        ["TrailingStepUSD", "Jarak trailing (point)", "number"],
+      ])
+    );
+  });
+
   it("migrates saved legacy Trend keys and recognizes its telemetry signature", () => {
     const legacy = {
       MagicBeli: 77123,

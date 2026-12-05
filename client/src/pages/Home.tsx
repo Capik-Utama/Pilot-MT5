@@ -288,7 +288,9 @@ function AccountTelemetry({
     configuredMinimumUsd !== null && configuredMinimumUsd > 0
       ? configuredMinimumUsd
       : fallbackMinimumUsd !== null
-        ? fallbackMinimumUsd * (isCentAccount ? 100 : 1)
+        ? isTrendByCapik
+          ? fallbackMinimumUsd
+          : fallbackMinimumUsd * (isCentAccount ? 100 : 1)
         : null;
   const minimumBalanceDisplay = !account.telemetry_received
     ? "—"
@@ -309,7 +311,7 @@ function AccountTelemetry({
   const trendBasketTpDisplay = !account.telemetry_received
     ? "—"
     : account.basket_tp_set > 0
-      ? showMoney(account.basket_tp_set)
+      ? `${Math.round(account.basket_tp_set)} point`
       : "DISABLED";
   const trendMaxFloatDdDisplay = !account.telemetry_received
     ? "—"
@@ -406,11 +408,11 @@ function AccountTelemetry({
             <strong>{minimumBalanceDisplay}</strong>
           </div>
           <div className="metric-sl">
-            <span>Basket SL</span>
+            <span>Target SL</span>
             <strong>{trendBasketSlDisplay}</strong>
           </div>
           <div className="metric-target">
-            <span>Basket TP</span>
+            <span>Target TP (point)</span>
             <strong>{trendBasketTpDisplay}</strong>
           </div>
           <div className="metric-float-buy">

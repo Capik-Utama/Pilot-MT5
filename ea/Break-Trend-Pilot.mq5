@@ -40,15 +40,15 @@ input double   InpLotMultiplier   = 1.2;    // Martingale Lot Multiplier
 input ulong    InpMagicNumber     = 888123; // Magic Number
 
 input group "=== Global Basket Money Management ==="
-input double   InpMinBalanceUSD   = 100;     // Saldo Minimum (dalam USD/USC, 0 = Disabled)
-input double   InpBasketTP_USD    = 2000.0;  // Target TP Global Basket (dalam USD/USC, 0 = Disabled)
-input double   InpBasketSL_USD    = 10000.0; // Target SL Global Basket / Max DD (dalam USD/USC, 0 = Disabled)
-input double   InpTargetProfitUSD = 2000;    // Target Profit Harian (in USD/USC, 0 = Disabled)
+input double   InpMinBalanceUSD   = 100;     // Saldo Minimum (mata uang akun, 0 = Disabled)
+input double   InpBasketTP_USD    = 2000.0;  // Target TP Global Basket (point, 0 = Disabled)
+input double   InpBasketSL_USD    = 10000.0; // Target SL Global Basket (mata uang akun, 0 = Disabled)
+input double   InpTargetProfitUSD = 2000;    // Target Profit Harian (mata uang akun, 0 = Disabled)
 
 input group "=== Trailing Stop Basket ==="
 input bool     InpUseTrailing     = true;   // Aktifkan Trailing Basket
-input double   InpTrailingStartUSD= 2.0;    // Mulai Trailing Pada Profit (USD/USC)
-input double   InpTrailingStepUSD = 1.0;    // Jarak Step Trailing (USD/USC)
+input double   InpTrailingStartUSD= 2.0;    // Trailing Basket mulai (point)
+input double   InpTrailingStepUSD = 1.0;    // Jarak Trailing (point)
 
 input group "=== Pengaturan Mata Uang Panel ==="
 input ENUM_DISPLAY_CURRENCY InpDisplayCurrency = CURR_IDR; // Default mata uang panel
@@ -64,7 +64,7 @@ input int    InpEndMinute     = 0;
 // --- GLOBAL VARIABLES ---
 CTrade         trade;
 double         maxDrawdownBase   = 0.0; 
-double         highWatermarkBase = 0.0;   // Untuk Trailing Stop Basket
+double         highWatermarkPoints = 0.0; // Untuk Trailing Stop Basket berbasis point
 uint           globalFillingMode = ORDER_FILLING_FOK; // Mode pengisian otomatis
 SGridLevel     gridLevels[];              // Array Virtual Grid internal
 
@@ -161,7 +161,7 @@ void SaveGridState()
 
    GlobalVariableSet(prefix + "Count", (double)total);
    GlobalVariableSet(prefix + "MaxDD", maxDrawdownBase);
-   GlobalVariableSet(prefix + "HWM", highWatermarkBase);
+   GlobalVariableSet(prefix + "HWM", highWatermarkPoints);
 
    for(int i = 0; i < total; i++)
    {
@@ -197,7 +197,7 @@ bool LoadGridState()
    }
 
    if(GlobalVariableCheck(prefix + "MaxDD")) maxDrawdownBase = GlobalVariableGet(prefix + "MaxDD");
-   if(GlobalVariableCheck(prefix + "HWM"))   highWatermarkBase = GlobalVariableGet(prefix + "HWM");
+   if(GlobalVariableCheck(prefix + "HWM"))   highWatermarkPoints = GlobalVariableGet(prefix + "HWM");
 
    return (activeCount > 0 || GetActivePositionCount() > 0);
 }
@@ -285,7 +285,7 @@ bool IsCentAccount()
 double GetMinBalanceInBase()
 {
    if(BT_MinBalanceUSD <= 0.0) return 0.0;
-   return IsCentAccount() ? (BT_MinBalanceUSD * 100.0) : BT_MinBalanceUSD;
+   return BT_MinBalanceUSD;
 }
 
 bool IsBalanceSufficient()
@@ -337,7 +337,7 @@ int OnInit()
    CheckFillingMode();
    
    maxDrawdownBase   = 0.0;
-   highWatermarkBase = 0.0;
+   highWatermarkPoints = 0.0;
    targetDailyReached = false;
    hasActivePositionInCycle = false;
    globalTPReached = false;
@@ -411,6 +411,30 @@ double GetTotalPositionsProfitInBase()
       }
    }
    return rawProfit;
+}
+
+double GetTotalPositionsPoints()
+{
+   double point = SymbolInfoDouble(_Symbol, SYMBOL_POINT);
+   double bid = SymbolInfoDouble(_Symbol, SYMBOL_BID);
+   double ask = SymbolInfoDouble(_Symbol, SYMBOL_ASK);
+   if(point <= 0.0 || bid <= 0.0 || ask <= 0.0) return 0.0;
+
+   double totalPoints = 0.0;
+   for(int i = PositionsTotal() - 1; i >= 0; i--)
+   {
+      ulong ticket = PositionGetTicket(i);
+      if(ticket <= 0 || PositionGetString(POSITION_SYMBOL) != _Symbol ||
+         PositionGetInteger(POSITION_MAGIC) != BT_MagicNumber) continue;
+
+      double openPrice = PositionGetDouble(POSITION_PRICE_OPEN);
+      long positionType = PositionGetInteger(POSITION_TYPE);
+      double movement = positionType == POSITION_TYPE_BUY
+         ? (bid - openPrice)
+         : (openPrice - ask);
+      totalPoints += movement / point;
+   }
+   return totalPoints;
 }
 
 //+------------------------------------------------------------------+
@@ -561,23 +585,24 @@ string FormatCurrency(double amountBase)
 bool ProcessGlobalTP_SL()
 {
    double totalFloatingProfit = GetTotalPositionsProfitInBase();
+   double totalPositionPoints = GetTotalPositionsPoints();
 
    if(GetActivePositionCount() == 0)
    {
-      highWatermarkBase = 0.0;
+      highWatermarkPoints = 0.0;
       return false;
    }
 
    if (BT_UseTrailing && BT_TrailingStartUSD > 0 && BT_TrailingStepUSD > 0)
    {
-      if (totalFloatingProfit >= BT_TrailingStartUSD)
+      if (totalPositionPoints >= BT_TrailingStartUSD)
       {
-         if (totalFloatingProfit > highWatermarkBase)
+         if (totalPositionPoints > highWatermarkPoints)
          {
-            highWatermarkBase = totalFloatingProfit;
+            highWatermarkPoints = totalPositionPoints;
          }
-         
-         if (highWatermarkBase - totalFloatingProfit >= BT_TrailingStepUSD)
+
+         if (highWatermarkPoints - totalPositionPoints >= BT_TrailingStepUSD)
          {
             globalTPReached = true;
             CloseAllAndReset(true);
@@ -586,7 +611,7 @@ bool ProcessGlobalTP_SL()
       }
    }
 
-   if (BT_BasketTP_USD > 0 && totalFloatingProfit >= BT_BasketTP_USD)
+   if (BT_BasketTP_USD > 0 && totalPositionPoints >= BT_BasketTP_USD)
    {
       globalTPReached = true;
       CloseAllAndReset(true);
@@ -680,7 +705,7 @@ void OnTick()
    if (totalActivePositions == 0 && totalPendingOrders == 0)
    {
       hasActivePositionInCycle = false;
-      highWatermarkBase = 0.0;
+      highWatermarkPoints = 0.0;
    }
 
    if (totalActivePositions > 0)
@@ -765,7 +790,7 @@ void CloseAllAndReset(bool isGlobalTP)
    DeleteAllPendingOrders();
 
    hasActivePositionInCycle = false;
-   highWatermarkBase = 0.0;
+   highWatermarkPoints = 0.0;
    
    if (isGlobalTP && isAutoTradingActive && !targetDailyReached && IsBalanceSufficient())
    {
@@ -857,7 +882,7 @@ void PlaceInitialGrid()
    }
 
    hasActivePositionInCycle = false;
-   highWatermarkBase = 0.0;
+   highWatermarkPoints = 0.0;
    SaveGridState();
    ChartRedraw(0);
 }
@@ -951,8 +976,8 @@ void CreateDashboard()
    CreateUIButton("BtnCent", "CENT", 80, 160, 68, 22, clrGray, clrWhite, 12);
 
    CreateUILabel("MinBalance", "Saldo Minimal: 0", 235, 188, clrDodgerBlue, 10, true);
-   CreateUILabel("BasketSLSet", "Basket SL: 0", 235, 206, clrYellow, 10, true);
-   CreateUILabel("TargetProfitSet", "Basket TP: 0", 235, 224, clrLime, 10, true);
+   CreateUILabel("BasketSLSet", "Target SL: 0", 235, 206, clrYellow, 10, true);
+   CreateUILabel("TargetProfitSet", "Target TP: 0 point", 235, 224, clrLime, 10, true);
    
    CreateUILabel("MaxFloatDD", "Max Float/DD: 0", 235, 242, clrLightSkyBlue, 11, true);
    
@@ -974,8 +999,8 @@ void RefreshDashboardUI()
    UpdateCurrencyButtonsUI();
 
    string minBalText = "Saldo Minimal: " + (BT_MinBalanceUSD > 0 ? FormatCurrency(GetMinBalanceInBase()) : "DISABLED");
-   string slText = "Basket SL: " + (BT_BasketSL_USD > 0 ? FormatCurrency(BT_BasketSL_USD) : "DISABLED");
-   string tpText = "Basket TP: " + (BT_BasketTP_USD > 0 ? FormatCurrency(BT_BasketTP_USD) : "DISABLED");
+   string slText = "Target SL: " + (BT_BasketSL_USD > 0 ? FormatCurrency(BT_BasketSL_USD) : "DISABLED");
+   string tpText = "Target TP: " + (BT_BasketTP_USD > 0 ? FormatWithDot(BT_BasketTP_USD, 0) + " point" : "DISABLED");
 
    ObjectSetString(0, UIPrefix + "MinBalance", OBJPROP_TEXT, minBalText);
    ObjectSetInteger(0, UIPrefix + "MinBalance", OBJPROP_COLOR, clrDodgerBlue);
@@ -1048,7 +1073,7 @@ void OnChartEvent(const int id, const long &lparam, const double &dparam, const 
             isAutoTradingActive = true;
          } else {
             isAutoTradingActive = false;
-            Print("Tombol AUTO dikunci: Saldo akun kurang dari batas minimum (", DoubleToString(BT_MinBalanceUSD, 2), " USD/USC).");
+            Print("Tombol AUTO dikunci: Saldo akun kurang dari batas minimum (", DoubleToString(BT_MinBalanceUSD, 2), " mata uang akun).");
          }
       }
       else if(sparam == UIPrefix + "BtnManual") isAutoTradingActive = false;
@@ -1200,7 +1225,7 @@ void PilotSendTelemetry()
       ",\"maxDdSell\":0,\"basketSlSet\":"+DoubleToString(BT_BasketSL_USD,2)+",\"basketSlType\":\"money\",\"dailyTargetSet\":"+DoubleToString(BT_TargetProfitUSD,2)+
       ",\"maxFloatBuy\":0,\"maxFloatSell\":0,\"runningFloat\":"+DoubleToString(floating,2)+",\"openPositions\":"+IntegerToString(GetActivePositionCount())+
       ",\"eaPanel\":\"trend-by-capik\",\"minimumBalanceSet\":"+DoubleToString(GetMinBalanceInBase(),2)+
-      ",\"basketTpSet\":"+DoubleToString(BT_BasketTP_USD,2)+",\"pendingOrders\":"+IntegerToString(GetPendingOrderCount())+
+      ",\"basketTpSet\":"+DoubleToString(BT_BasketTP_USD,2)+",\"basketTpType\":\"points\",\"pendingOrders\":"+IntegerToString(GetPendingOrderCount())+
       ",\"eaStatus\":\""+status+"\",\"profit\":"+DoubleToString(GetTodayClosedProfitInBase(),2)+",\"floatingProfit\":"+DoubleToString(floating,2)+
       ",\"running\":"+(isAutoTradingActive?"true":"false")+",\"isCentAccount\":"+(IsCentAccount()?"true":"false")+
       ",\"displayCurrency\":\""+(CurrentCurrencyMode==1?"CENT":CurrentCurrencyMode==2?"IDR":"USD")+"\",\"displayRate\":"+DoubleToString(BT_USDIDRRate,2)+
