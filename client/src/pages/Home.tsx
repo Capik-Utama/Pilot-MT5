@@ -110,6 +110,15 @@ function eaCardTitle(account: Account) {
       config.JarakTrailingPending === 0);
   return isTrendByCapik ? "*Trend_By_Capik*" : "*Grid_By_Capik*";
 }
+function isTrendAccount(account: Account) {
+  const config = account.ea_config ?? {};
+  return (
+    account.ea_panel === "trend-by-capik" ||
+    (config.MagicBeli !== undefined &&
+      config.MagicBeli === config.MagicJual &&
+      config.JarakTrailingPending === 0)
+  );
+}
 type CardMetric = Pick<
   Account,
   | "id"
@@ -1974,10 +1983,9 @@ ${serializedBody ?? ""}`).byteLength;
                   !online ||
                   !account.telemetry_received ||
                   busyAccountIds.has(account.id);
-                const displayMode =
-                  currencyModes[account.id] ??
-                  account.display_currency ??
-                  "USD";
+                const displayMode = isTrendAccount(account)
+                  ? account.display_currency
+                  : (currencyModes[account.id] ?? account.display_currency);
                 return (
                   <div className="pilot-account-shell" key={account.id}>
                     <div className="pilot-account-identity">
@@ -2341,9 +2349,10 @@ ${serializedBody ?? ""}`).byteLength;
             <AccountTelemetry
               account={editingAccount}
               displayMode={
-                currencyModes[editingAccount.id] ??
-                editingAccount.display_currency ??
-                "USD"
+                isTrendAccount(editingAccount)
+                  ? editingAccount.display_currency
+                  : (currencyModes[editingAccount.id] ??
+                    editingAccount.display_currency)
               }
             />
             <div className="pilot-polling-control">
