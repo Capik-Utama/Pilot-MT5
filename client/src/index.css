@@ -3333,18 +3333,11 @@ p {
   box-shadow: 0 0 12px rgba(50, 255, 0, 0.75);
 }
 .pilot-account-header {
-  position: relative;
   min-height: 31px;
   justify-content: center;
   padding: 3px 8px;
   border-bottom: 1px solid rgba(54, 255, 0, 0.62);
   background: rgba(3, 10, 20, 0.48);
-}
-.pilot-account-header > .pilot-identity-led {
-  position: absolute;
-  top: 50%;
-  left: 10px;
-  transform: translateY(-50%);
 }
 .pilot-account-title {
   width: 100%;

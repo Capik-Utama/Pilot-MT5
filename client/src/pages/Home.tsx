@@ -103,13 +103,15 @@ const accountPanel = (account: Account): EaPanel =>
   account.ea_panel in EA_CONFIG_CONTRACTS
     ? (account.ea_panel as EaPanel)
     : "grid-by-capik";
-function accountCardName(account: Account) {
-  const brokerName = account.broker_account_name?.trim();
-  if (brokerName) return brokerName;
-  const customLabel = account.label.trim();
-  return customLabel && !/^token[-\s]/i.test(customLabel)
-    ? customLabel
-    : "Menunggu nama akun dari EA";
+function eaCardTitle(account: Account) {
+  if (account.ea_panel === "hedgingtrap") return "HedgingTrap";
+  const config = account.ea_config ?? {};
+  const isTrendByCapik =
+    account.ea_panel === "trend-by-capik" ||
+    (config.MagicBeli !== undefined &&
+      config.MagicBeli === config.MagicJual &&
+      config.JarakTrailingPending === 0);
+  return isTrendByCapik ? "BreakTrend" : "Martiangle";
 }
 function isTrendAccount(account: Account) {
   const config = account.ea_config ?? {};
@@ -2279,12 +2281,18 @@ ${serializedBody ?? ""}`).byteLength;
                     data-account-card-id={account.id}
                     key={account.id}
                   >
+                    <div className="pilot-account-identity">
+                      <span
+                        className={`pilot-identity-led ${online ? "online" : "offline"}`}
+                        aria-label={online ? "Online" : "Offline"}
+                      />
+                      <span>
+                        {account.broker_account_name?.trim() ||
+                          "Menunggu nama akun dari EA"}
+                      </span>
+                    </div>
                     <article className="pilot-account-card">
                       <div className="pilot-account-header">
-                        <span
-                          className={`pilot-identity-led ${online ? "online" : "offline"}`}
-                          aria-label={online ? "Online" : "Offline"}
-                        />
                         {canEditEaConfig ? (
                           <button
                             type="button"
@@ -2293,13 +2301,13 @@ ${serializedBody ?? ""}`).byteLength;
                             title="Edit seluruh parameter EA"
                           >
                             <span>
-                              <h3>{accountCardName(account)}</h3>
+                              <h3>{eaCardTitle(account)}</h3>
                             </span>
                           </button>
                         ) : (
                           <div className="pilot-account-title pilot-edit-title pilot-staff-card-title">
                             <span>
-                              <h3>{accountCardName(account)}</h3>
+                              <h3>{eaCardTitle(account)}</h3>
                             </span>
                           </div>
                         )}
