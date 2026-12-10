@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import type { FormEvent } from "react";
+import type { FormEvent, PointerEvent as ReactPointerEvent } from "react";
 import {
   Activity,
   ArrowDown,
@@ -172,6 +172,16 @@ type NetworkTrafficSample = {
   uploadedBytes: number;
   downloadedBytes: number;
 };
+type CardDragSession = {
+  accountId: string;
+  pointerId: number;
+  startX: number;
+  startY: number;
+  timer: number;
+  active: boolean;
+  targetId: string | null;
+  cleanup: () => void;
+};
 const EMPTY_CARDS_REFRESH_MS = 5_000;
 const CARD_METRICS_REFRESH_MS = 500;
 const DEFAULT_TELEMETRY_INTERVAL_MS = 1_000;
@@ -216,9 +226,14 @@ function formatNetworkSpeed(bytesPerSecond: number) {
 function AccountRunningProfit({
   account,
   displayMode,
+  onDragStart,
 }: {
   account: Account;
   displayMode: DisplayCurrency;
+  onDragStart: (
+    event: ReactPointerEvent<HTMLElement>,
+    accountId: string
+  ) => void;
 }) {
   const showMoney = (value: unknown) => {
     if (!account.telemetry_received) return "—";
@@ -239,13 +254,25 @@ function AccountRunningProfit({
         className={`metric-running ${account.running_float >= 0 ? "positive" : "negative"}`}
       >
         <span>Running</span>
-        <strong>{showMoney(account.running_float)}</strong>
+        <strong
+          className="pilot-card-drag-handle"
+          title="Tekan lama lalu geser untuk memindahkan kartu"
+          onPointerDown={event => onDragStart(event, account.id)}
+        >
+          {showMoney(account.running_float)}
+        </strong>
       </div>
       <div
         className={`metric-profit ${account.profit >= 0 ? "profit-positive" : "profit-negative"}`}
       >
         <span>Profit</span>
-        <strong>{showMoney(account.profit)}</strong>
+        <strong
+          className="pilot-card-drag-handle"
+          title="Tekan lama lalu geser untuk memindahkan kartu"
+          onPointerDown={event => onDragStart(event, account.id)}
+        >
+          {showMoney(account.profit)}
+        </strong>
       </div>
       <div className="metric-status">
         <span>Status</span>
@@ -530,6 +557,18 @@ export default function Home() {
     }
   );
   const [accounts, setAccounts] = useState<Account[]>([]);
+  const [accountOrderIds, setAccountOrderIds] = useState<string[]>([]);
+  const [draggingAccountId, setDraggingAccountId] = useState<string | null>(
+    null
+  );
+  const [dropTargetAccountId, setDropTargetAccountId] = useState<string | null>(
+    null
+  );
+  const accountOrderIdsRef = useRef<string[]>([]);
+  const accountIdsRef = useRef<string[]>([]);
+  const filteredAccountIdsRef = useRef<string[]>([]);
+  const userIdRef = useRef<string | null>(null);
+  const cardDragSessionRef = useRef<CardDragSession | null>(null);
   const [loadingAccounts, setLoadingAccounts] = useState(false);
   const metricsRequestInFlight = useRef(false);
   const networkTraffic = useRef<NetworkTrafficSample[]>([]);
@@ -612,6 +651,35 @@ export default function Home() {
     string[]
   >([]);
   const [creatingUser, setCreatingUser] = useState(false);
+
+  useEffect(() => {
+    if (!user?.id) {
+      setAccountOrderIds([]);
+      return;
+    }
+    try {
+      const stored = localStorage.getItem(`pilot-account-order:${user.id}`);
+      const parsed: unknown = stored ? JSON.parse(stored) : [];
+      setAccountOrderIds(
+        Array.isArray(parsed) && parsed.every(id => typeof id === "string")
+          ? parsed
+          : []
+      );
+    } catch {
+      setAccountOrderIds([]);
+    }
+  }, [user?.id]);
+
+  useEffect(
+    () => () => {
+      const session = cardDragSessionRef.current;
+      if (!session) return;
+      window.clearTimeout(session.timer);
+      session.cleanup();
+      cardDragSessionRef.current = null;
+    },
+    []
+  );
 
   useEffect(() => {
     const updateRates = () => {
@@ -1018,7 +1086,7 @@ ${serializedBody ?? ""}`).byteLength;
   }, [accounts]);
   const filteredAccounts = useMemo(() => {
     const query = accountSearch.trim().toLocaleLowerCase();
-    return accounts.filter(account => {
+    const matchingAccounts = accounts.filter(account => {
       const searchable = [
         account.label,
         account.broker_account_name,
@@ -1034,7 +1102,130 @@ ${serializedBody ?? ""}`).byteLength;
         account.connection_status === connectionFilter;
       return matchesSearch && matchesConnection;
     });
-  }, [accounts, accountSearch, connectionFilter]);
+    if (!accountOrderIds.length) return matchingAccounts;
+    const order = new Map(accountOrderIds.map((id, index) => [id, index]));
+    return matchingAccounts
+      .map((account, index) => ({ account, index }))
+      .sort(
+        (a, b) =>
+          (order.get(a.account.id) ?? Number.MAX_SAFE_INTEGER) -
+            (order.get(b.account.id) ?? Number.MAX_SAFE_INTEGER) ||
+          a.index - b.index
+      )
+      .map(({ account }) => account);
+  }, [accounts, accountSearch, connectionFilter, accountOrderIds]);
+
+  accountOrderIdsRef.current = accountOrderIds;
+  accountIdsRef.current = accounts.map(account => account.id);
+  filteredAccountIdsRef.current = filteredAccounts.map(account => account.id);
+  userIdRef.current = user?.id ?? null;
+
+  const persistCardMove = (sourceId: string, targetId: string) => {
+    const visibleIds = filteredAccountIdsRef.current;
+    const sourceIndex = visibleIds.indexOf(sourceId);
+    const targetIndex = visibleIds.indexOf(targetId);
+    if (sourceIndex < 0 || targetIndex < 0 || sourceIndex === targetIndex) return;
+
+    const completeOrder = [
+      ...new Set([...accountOrderIdsRef.current, ...accountIdsRef.current]),
+    ];
+    const nextVisibleIds = [...visibleIds];
+    const [movedId] = nextVisibleIds.splice(sourceIndex, 1);
+    nextVisibleIds.splice(targetIndex, 0, movedId);
+    const visibleSlots = visibleIds
+      .map(id => completeOrder.indexOf(id))
+      .filter(index => index >= 0)
+      .sort((a, b) => a - b);
+    visibleSlots.forEach((slot, index) => {
+      completeOrder[slot] = nextVisibleIds[index];
+    });
+
+    accountOrderIdsRef.current = completeOrder;
+    setAccountOrderIds(completeOrder);
+    const ownerId = userIdRef.current;
+    if (ownerId) {
+      try {
+        localStorage.setItem(
+          `pilot-account-order:${ownerId}`,
+          JSON.stringify(completeOrder)
+        );
+      } catch {
+        toast.error("Urutan kartu tidak dapat disimpan di perangkat ini.");
+      }
+    }
+  };
+
+  const startCardDrag = (
+    event: ReactPointerEvent<HTMLElement>,
+    accountId: string
+  ) => {
+    if (event.button !== 0 || cardDragSessionRef.current) return;
+    const pointerId = event.pointerId;
+    const session: CardDragSession = {
+      accountId,
+      pointerId,
+      startX: event.clientX,
+      startY: event.clientY,
+      timer: 0,
+      active: false,
+      targetId: accountId,
+      cleanup: () => {},
+    };
+
+    const finish = (shouldCommit: boolean) => {
+      if (cardDragSessionRef.current !== session) return;
+      window.clearTimeout(session.timer);
+      session.cleanup();
+      cardDragSessionRef.current = null;
+      setDraggingAccountId(null);
+      setDropTargetAccountId(null);
+      if (shouldCommit && session.active && session.targetId) {
+        persistCardMove(session.accountId, session.targetId);
+      }
+    };
+    const onPointerMove = (moveEvent: PointerEvent) => {
+      if (moveEvent.pointerId !== pointerId) return;
+      const distance = Math.hypot(
+        moveEvent.clientX - session.startX,
+        moveEvent.clientY - session.startY
+      );
+      if (!session.active && distance > 10) {
+        finish(false);
+        return;
+      }
+      if (!session.active) return;
+      moveEvent.preventDefault();
+      const target = document
+        .elementFromPoint(moveEvent.clientX, moveEvent.clientY)
+        ?.closest<HTMLElement>("[data-account-card-id]");
+      const targetId = target?.dataset.accountCardId ?? null;
+      if (targetId !== session.targetId) {
+        session.targetId = targetId;
+        setDropTargetAccountId(targetId);
+      }
+    };
+    const onPointerUp = (upEvent: PointerEvent) => {
+      if (upEvent.pointerId === pointerId) finish(true);
+    };
+    const onPointerCancel = (cancelEvent: PointerEvent) => {
+      if (cancelEvent.pointerId === pointerId) finish(false);
+    };
+    session.cleanup = () => {
+      window.removeEventListener("pointermove", onPointerMove);
+      window.removeEventListener("pointerup", onPointerUp);
+      window.removeEventListener("pointercancel", onPointerCancel);
+    };
+    cardDragSessionRef.current = session;
+    window.addEventListener("pointermove", onPointerMove, { passive: false });
+    window.addEventListener("pointerup", onPointerUp);
+    window.addEventListener("pointercancel", onPointerCancel);
+    session.timer = window.setTimeout(() => {
+      if (cardDragSessionRef.current !== session) return;
+      session.active = true;
+      setDraggingAccountId(accountId);
+      setDropTargetAccountId(accountId);
+    }, 450);
+  };
 
   const loadActivityLogs = useCallback(async () => {
     if (!user) return;
@@ -1974,7 +2165,11 @@ ${serializedBody ?? ""}`).byteLength;
                 const displayMode =
                   currencyModes[account.id] ?? account.display_currency;
                 return (
-                  <div className="pilot-account-shell" key={account.id}>
+                  <div
+                    className={`pilot-account-shell${draggingAccountId === account.id ? " is-dragging" : ""}${dropTargetAccountId === account.id && draggingAccountId !== account.id ? " is-drop-target" : ""}`}
+                    data-account-card-id={account.id}
+                    key={account.id}
+                  >
                     <div className="pilot-account-identity">
                       <span
                         className={`pilot-identity-led ${online ? "online" : "offline"}`}
@@ -2108,6 +2303,7 @@ ${serializedBody ?? ""}`).byteLength;
                       <AccountRunningProfit
                         account={account}
                         displayMode={displayMode}
+                        onDragStart={startCardDrag}
                       />
                       <div className="pilot-reset-row">
                         <button

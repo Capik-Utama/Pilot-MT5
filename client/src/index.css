@@ -3758,6 +3758,29 @@ p {
 }
 .pilot-account-shell {
   min-width: 0;
+  transition:
+    opacity 140ms ease,
+    transform 140ms ease,
+    filter 140ms ease;
+}
+.pilot-account-shell.is-dragging {
+  z-index: 2;
+  opacity: 0.68;
+  transform: scale(0.97);
+  filter: saturate(0.7);
+}
+.pilot-account-shell.is-drop-target .pilot-account-card {
+  outline: 2px dashed #52dfac;
+  outline-offset: 2px;
+}
+.pilot-card-drag-handle {
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+}
+.pilot-account-shell.is-dragging .pilot-card-drag-handle {
+  cursor: grabbing;
 }
 .pilot-account-identity {
   display: flex;
