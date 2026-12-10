@@ -3333,6 +3333,7 @@ p {
   box-shadow: 0 0 12px rgba(50, 255, 0, 0.75);
 }
 .pilot-account-header {
+  container-type: inline-size;
   min-height: 31px;
   justify-content: center;
   padding: 3px 8px;
@@ -3350,10 +3351,13 @@ p {
 .pilot-account-title h3 {
   width: 100%;
   text-align: center;
+  overflow: visible;
   white-space: nowrap;
+  text-overflow: clip;
   color: #00ff00;
   font-family: "IBM Plex Mono", ui-monospace, monospace;
-  font-size: clamp(14px, calc(1vw + 5px), 20px);
+  font-size: clamp(10px, calc(0.5vw + 9px), 20px);
+  font-size: clamp(10px, 7.4cqw, 20px);
   font-weight: 800;
   letter-spacing: 0.025em;
   text-shadow: 0 0 10px rgba(48, 255, 0, 0.35);
@@ -3550,9 +3554,6 @@ p {
     min-height: 31px;
     padding: 3px 8px;
   }
-  .pilot-account-title h3 {
-    font-size: 24px;
-  }
   .pilot-panel-buttons {
     gap: 2px;
     padding: 5px 6px 3px;
@@ -3689,9 +3690,6 @@ p {
   .pilot-account-header {
     min-height: 28px;
     padding: 3px 6px;
-  }
-  .pilot-account-title h3 {
-    font-size: 22px;
   }
   .pilot-account-title p {
     overflow: hidden;
