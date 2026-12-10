@@ -403,8 +403,7 @@ int OnInit()
 void OnDeinit(const int reason)
 {
    EventKillTimer();
-   // Detach/re-attach and reload must preserve the cycle. Reset/CLOSE PENDING
-   // explicitly clears saved grid state through ClearSavedGridState().
+   // Detach/re-attach preserves the cycle; MANUAL and CLOSE ALL clear the grid.
    SaveGridState();
 
    ArrayFree(gridLevels);
@@ -1015,7 +1014,7 @@ void CreateDashboard()
    ObjectSetInteger(0, bgName, OBJPROP_XDISTANCE, 250);
    ObjectSetInteger(0, bgName, OBJPROP_YDISTANCE, 15);
    ObjectSetInteger(0, bgName, OBJPROP_XSIZE, 310);
-   ObjectSetInteger(0, bgName, OBJPROP_YSIZE, 375);
+   ObjectSetInteger(0, bgName, OBJPROP_YSIZE, 350);
    ObjectSetInteger(0, bgName, OBJPROP_BGCOLOR, clrBlack);
    ObjectSetInteger(0, bgName, OBJPROP_COLOR, clrDarkGray);
    ObjectSetInteger(0, bgName, OBJPROP_STATE, false);
@@ -1041,18 +1040,15 @@ void CreateDashboard()
    CreateUIButton("BtnIdr", "IDR", 160, 160, 68, 22, clrLime, clrWhite, 12);
    CreateUIButton("BtnCent", "CENT", 80, 160, 68, 22, clrGray, clrWhite, 12);
 
-   CreateUIButton("BtnClosePending", "CLOSE PENDING", 240, 188, 105, 25, clrRed, clrWhite, 10);
-   CreateUIButton("BtnPlaceGrid", "PLACE GRID", 115, 188, 105, 25, clrBlue, clrWhite, 10);
+   CreateUILabel("MinBalance", "Saldo Minimal: 0", 235, 188, clrDodgerBlue, 10, true);
+   CreateUILabel("BasketSLSet", "Target SL: 0", 235, 206, clrYellow, 10, true);
+   CreateUILabel("MaxFloatDD", "Max Float/DD: 0", 235, 224, clrLightSkyBlue, 11, true);
+   CreateUILabel("PendingOrders", "Grid Virtual: 0 | Posisi: 0", 235, 242, clrDodgerBlue, 11, true);
+   CreateUILabel("Running", "Running: 0", 235, 260, clrLime, 12, true);
+   CreateUILabel("Profit", "Profit: 0", 235, 280, clrRed, 16, true);
+   CreateUILabel("Status", "Status: ACTIVE", 235, 300, clrWhite, 10, true);
 
-   CreateUILabel("MinBalance", "Saldo Minimal: 0", 235, 218, clrDodgerBlue, 10, true);
-   CreateUILabel("BasketSLSet", "Target SL: 0", 235, 236, clrYellow, 10, true);
-   CreateUILabel("MaxFloatDD", "Max Float/DD: 0", 235, 254, clrLightSkyBlue, 11, true);
-   CreateUILabel("PendingOrders", "Grid Virtual: 0 | Posisi: 0", 235, 272, clrDodgerBlue, 11, true);
-   CreateUILabel("Running", "Running: 0", 235, 290, clrLime, 12, true);
-   CreateUILabel("Profit", "Profit: 0", 235, 310, clrRed, 16, true);
-   CreateUILabel("Status", "Status: ACTIVE", 235, 330, clrWhite, 10, true);
-
-   CreateUIButton("BtnReset", "RESET & RESTART GRID", 230, 350, 220, 24, clrBlue, clrWhite, 12);
+   CreateUIButton("BtnReset", "RESET & RESTART GRID", 230, 320, 220, 24, clrBlue, clrWhite, 12);
 
    UpdateCurrencyButtonsUI();
 }
@@ -1125,16 +1121,19 @@ void OnChartEvent(const int id, const long &lparam, const double &dparam, const 
       else if(sparam == UIPrefix + "BtnCloseBuy") {
          isAutoTradingActive = false;
          PilotModeSynced = true;
+         DeleteAllPendingOrders();
          ClosePositionsByDirection(POSITION_TYPE_BUY);
       }
       else if(sparam == UIPrefix + "BtnCloseSell") {
          isAutoTradingActive = false;
          PilotModeSynced = true;
+         DeleteAllPendingOrders();
          ClosePositionsByDirection(POSITION_TYPE_SELL);
       }
       else if(sparam == UIPrefix + "BtnCloseProfit") {
          isAutoTradingActive = false;
          PilotModeSynced = true;
+         DeleteAllPendingOrders();
          string result = "";
          CloseProfitablePositions(result);
          Print("BreakTrend panel: ", result);
@@ -1147,16 +1146,6 @@ void OnChartEvent(const int id, const long &lparam, const double &dparam, const 
          string result = "";
          OpenPilotMarketPosition(true, result);
       }
-      else if(sparam == UIPrefix + "BtnClosePending") DeleteAllPendingOrders();
-      else if(sparam == UIPrefix + "BtnPlaceGrid") {
-         if(IsBalanceSufficient() && GetPendingOrderCount() == 0 && GetActivePositionCount() == 0) {
-            targetDailyReached = false;
-            PlaceInitialGrid();
-         } else if(!IsBalanceSufficient()) {
-            isAutoTradingActive = false;
-            Print("Saldo di bawah batas minimum. Mode tetap MANUAL.");
-         }
-      }
       else if(sparam == UIPrefix + "BtnAuto") {
          if(IsBalanceSufficient()) {
             isAutoTradingActive = true;
@@ -1165,7 +1154,10 @@ void OnChartEvent(const int id, const long &lparam, const double &dparam, const 
             Print("Tombol AUTO dikunci: Saldo akun kurang dari batas minimum (", DoubleToString(BT_MinBalanceUSD, 2), " mata uang akun).");
          }
       }
-      else if(sparam == UIPrefix + "BtnManual") isAutoTradingActive = false;
+      else if(sparam == UIPrefix + "BtnManual") {
+         isAutoTradingActive = false;
+         DeleteAllPendingOrders();
+      }
       else if(sparam == UIPrefix + "BtnUsd") CurrentCurrencyMode = 0;
       else if(sparam == UIPrefix + "BtnCent") CurrentCurrencyMode = 1;
       else if(sparam == UIPrefix + "BtnIdr") CurrentCurrencyMode = 2;
@@ -1331,11 +1323,11 @@ void PilotPollCommands()
    else if(action=="buy") success=OpenPilotMarketPosition(true,result);
    else if(action=="sell") success=OpenPilotMarketPosition(false,result);
    else if(action=="auto"){isAutoTradingActive=IsBalanceSufficient();success=isAutoTradingActive;result=success?"Mode Auto aktif.":"Mode Auto ditolak: saldo minimum tidak terpenuhi.";}
-   else if(action=="manual"){isAutoTradingActive=false;result="Mode Manual aktif.";}
+   else if(action=="manual"){isAutoTradingActive=false;DeleteAllPendingOrders();result="Mode Manual aktif; grid virtual dihapus.";}
    else if(action=="close_all"){isAutoTradingActive=false;PilotModeSynced=true;CloseAllAndReset(false);result="Semua posisi dan grid ditutup.";}
-   else if(action=="close_buy"){isAutoTradingActive=false;PilotModeSynced=true;ClosePositionsByDirection(POSITION_TYPE_BUY);result="Posisi BUY ditutup.";}
-   else if(action=="close_sell"){isAutoTradingActive=false;PilotModeSynced=true;ClosePositionsByDirection(POSITION_TYPE_SELL);result="Posisi SELL ditutup.";}
-   else if(action=="close_profit"){isAutoTradingActive=false;success=CloseProfitablePositions(result);}
+   else if(action=="close_buy"){isAutoTradingActive=false;PilotModeSynced=true;DeleteAllPendingOrders();ClosePositionsByDirection(POSITION_TYPE_BUY);result="Posisi BUY ditutup dan grid dihapus.";}
+   else if(action=="close_sell"){isAutoTradingActive=false;PilotModeSynced=true;DeleteAllPendingOrders();ClosePositionsByDirection(POSITION_TYPE_SELL);result="Posisi SELL ditutup dan grid dihapus.";}
+   else if(action=="close_profit"){isAutoTradingActive=false;DeleteAllPendingOrders();success=CloseProfitablePositions(result);}
    else if(action=="reset"){targetDailyReached=false;resetHistoryTime=TimeCurrent();maxDrawdownBase=0;CloseAllAndReset(true);result="State harian dan grid direset.";}
    else {success=false;result="Aksi tidak didukung Break-Trend.";}
    RefreshDashboardUI(); PilotAck(commandId,success?"succeeded":"failed",result); Print("MT5 Pilot: ",result);
