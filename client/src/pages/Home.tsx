@@ -104,14 +104,14 @@ const accountPanel = (account: Account): EaPanel =>
     ? (account.ea_panel as EaPanel)
     : "grid-by-capik";
 function eaCardTitle(account: Account) {
-  if (account.ea_panel === "hedgingtrap") return "*HedgingTrap*";
+  if (account.ea_panel === "hedgingtrap") return "****HedgingTrap****";
   const config = account.ea_config ?? {};
   const isTrendByCapik =
     account.ea_panel === "trend-by-capik" ||
     (config.MagicBeli !== undefined &&
       config.MagicBeli === config.MagicJual &&
       config.JarakTrailingPending === 0);
-  return isTrendByCapik ? "*BreakTrend*" : "*Martiangle*";
+  return isTrendByCapik ? "***BreakTrend***" : "*****Martiagle*****";
 }
 function isTrendAccount(account: Account) {
   const config = account.ea_config ?? {};

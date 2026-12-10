@@ -3350,9 +3350,10 @@ p {
 .pilot-account-title h3 {
   width: 100%;
   text-align: center;
+  white-space: nowrap;
   color: #00ff00;
   font-family: "IBM Plex Mono", ui-monospace, monospace;
-  font-size: clamp(18px, calc(1.35vw + 4px), 25px);
+  font-size: clamp(14px, calc(1vw + 5px), 20px);
   font-weight: 800;
   letter-spacing: 0.025em;
   text-shadow: 0 0 10px rgba(48, 255, 0, 0.35);

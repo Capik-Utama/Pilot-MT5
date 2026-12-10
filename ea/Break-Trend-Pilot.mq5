@@ -1022,7 +1022,9 @@ void CreateDashboard()
    ObjectSetString(0, bgName, OBJPROP_TEXT, "");
    ObjectSetInteger(0, bgName, OBJPROP_BACK, false);
 
-   CreateUILabel("Header", "***BreakTrend***", 240, 16, clrLime, 20, true);
+   ObjectDelete(0, UIPrefix + "Header");
+   CreateUIButton("HeaderCentered", "***BreakTrend***", 250, 15, 310, 34, clrBlack, clrLime, 18);
+   ObjectSetInteger(0, UIPrefix + "HeaderCentered", OBJPROP_BORDER_COLOR, clrDarkGray);
 
    CreateUIButton("BtnManual", "MANUAL", 240, 50, 105, 22, (!isAutoTradingActive ? clrGray : clrGray), clrWhite, 11);
    CreateUIButton("BtnAuto", "AUTO", 115, 50, 105, 22, (isAutoTradingActive ? clrLime : clrGray), clrWhite, 11);
