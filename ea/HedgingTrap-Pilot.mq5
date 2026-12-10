@@ -1332,7 +1332,7 @@ bool PilotApplyConfig(const string json)
       trailingStart < 0 || trailingStart > 1000000 || trailingStartLock < 0 || trailingStartLock > 1000000 ||
       trailingHedge < 0 || trailingHedge > 1000000 || trailingHedgeLock < 0 || trailingHedgeLock > 1000000 ||
       basketSL < 0 || basketSL > 1e12 || target < 0 || target > 1e12 ||
-      minBalance < 0.01 || minBalance > 1e12 || displayCurrency < 0 || displayCurrency > 2 || rate < 0.0001 || rate > 1e9)
+      displayCurrency < 0 || displayCurrency > 2 || rate < 0.0001 || rate > 1e9)
       return false;
    if(magic != HTMagicNumber && (PositionsTotal() > 0 || OrdersTotal() > 0)) {
       Print("MT5 Pilot: Magic Number tidak dapat diubah selama masih ada posisi atau order aktif.");
