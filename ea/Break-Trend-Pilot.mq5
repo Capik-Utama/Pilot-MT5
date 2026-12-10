@@ -4,7 +4,7 @@
 //+------------------------------------------------------------------+
 #property copyright "Copyright 2026"
 #property link      "https://www.mql5.com"
-#property version   "2.11"
+#property version   "2.12"
 #property description "BreakTrend EA with Persistent Virtual Grid, Min Balance Lock & Clean Async Close"
 #property strict
 
@@ -115,6 +115,8 @@ void ClosePositionsByDirection(ENUM_POSITION_TYPE posType);
 void PlaceInitialGrid();
 int  GetActivePositionCount();
 int  GetPendingOrderCount();
+bool IsManagedBreakTrendPositionSelected();
+bool FindLegacyBreakTrendMagic(ulong &legacyMagic);
 double GetTodayClosedProfitInBase();
 bool ProcessGlobalTP_SL();
 void CheckFillingMode();
@@ -357,6 +359,13 @@ int OnInit()
    // previous Pilot state restored from the common files directory.
    BT_USDIDRRate = InpUSDIDRRate;
    InpUsdToIdr = BT_USDIDRRate;
+   ulong legacyMagic = 0;
+   if(FindLegacyBreakTrendMagic(legacyMagic))
+   {
+      Print("BreakTrend EA: Melanjutkan posisi lama dengan Magic Number ", legacyMagic, "; Magic input baru diabaikan selama siklus ini.");
+      BT_MagicNumber = legacyMagic;
+      trade.SetExpertMagicNumber(BT_MagicNumber);
+   }
    PilotSaveConfigState();
    // Break-Trend starts in AUTO after reload; remote commands can still
    // switch it to MANUAL or AUTO afterward.
@@ -409,7 +418,7 @@ double GetTotalPositionsProfitInBase()
    for (int i = PositionsTotal() - 1; i >= 0; i--)
    {
       ulong ticket = PositionGetTicket(i);
-      if (ticket > 0 && PositionGetString(POSITION_SYMBOL) == _Symbol && PositionGetInteger(POSITION_MAGIC) == BT_MagicNumber)
+      if (ticket > 0 && IsManagedBreakTrendPositionSelected())
       {
          rawProfit += PositionGetDouble(POSITION_PROFIT) + PositionGetDouble(POSITION_SWAP); 
       }
@@ -435,8 +444,7 @@ double GetBasketPointsFromBEP()
    for(int i = PositionsTotal() - 1; i >= 0; i--)
    {
       ulong ticket = PositionGetTicket(i);
-      if(ticket <= 0 || PositionGetString(POSITION_SYMBOL) != _Symbol ||
-         PositionGetInteger(POSITION_MAGIC) != BT_MagicNumber) continue;
+      if(ticket <= 0 || !IsManagedBreakTrendPositionSelected()) continue;
 
       double openPrice = PositionGetDouble(POSITION_PRICE_OPEN);
       double volume = PositionGetDouble(POSITION_VOLUME);
@@ -801,7 +809,7 @@ void CloseAllAndReset(bool isGlobalTP)
    for (int i = totalPos - 1; i >= 0; i--)
    {
       ulong ticket = PositionGetTicket(i);
-      if (ticket > 0 && PositionGetString(POSITION_SYMBOL) == _Symbol && PositionGetInteger(POSITION_MAGIC) == BT_MagicNumber)
+      if (ticket > 0 && IsManagedBreakTrendPositionSelected())
       {
          ClosePositionAsync(ticket);
       }
@@ -836,7 +844,7 @@ void ClosePositionsByDirection(ENUM_POSITION_TYPE posType)
    for (int i = totalPos - 1; i >= 0; i--)
    {
       ulong ticket = PositionGetTicket(i);
-      if (ticket > 0 && PositionGetString(POSITION_SYMBOL) == _Symbol && PositionGetInteger(POSITION_MAGIC) == BT_MagicNumber)
+      if (ticket > 0 && IsManagedBreakTrendPositionSelected())
       {
          if(PositionGetInteger(POSITION_TYPE) == posType)
          {
@@ -998,7 +1006,7 @@ void CreateDashboard()
    CreateUILabel("MinBalance", "Saldo Minimal: 0", 235, 188, clrDodgerBlue, 10, true);
    CreateUILabel("BasketSLSet", "Target SL: 0", 235, 206, clrYellow, 10, true);
    CreateUILabel("MaxFloatDD", "Max Float/DD: 0", 235, 224, clrLightSkyBlue, 11, true);
-   CreateUILabel("PendingOrders", "Pending Orders: 0", 235, 242, clrDodgerBlue, 11, true);
+   CreateUILabel("PendingOrders", "Grid Virtual: 0 | Posisi: 0", 235, 242, clrDodgerBlue, 11, true);
    CreateUILabel("Running", "Running: 0", 235, 260, clrLime, 12, true);
    CreateUILabel("Profit", "Profit: 0", 235, 280, clrRed, 16, true);
    CreateUILabel("Status", "Status: ACTIVE", 235, 298, clrWhite, 10, true);
@@ -1029,7 +1037,8 @@ void RefreshDashboardUI()
    ObjectSetInteger(0, UIPrefix + "MaxFloatDD", OBJPROP_COLOR, clrLightSkyBlue);
 
    int totalPendingOrders = GetPendingOrderCount();
-   ObjectSetString(0, UIPrefix + "PendingOrders", OBJPROP_TEXT, "Pending Orders: " + IntegerToString(totalPendingOrders));
+   int totalOpenPositions = GetActivePositionCount();
+   ObjectSetString(0, UIPrefix + "PendingOrders", OBJPROP_TEXT, "Grid Virtual: " + IntegerToString(totalPendingOrders) + " | Posisi: " + IntegerToString(totalOpenPositions));
    ObjectSetInteger(0, UIPrefix + "PendingOrders", OBJPROP_COLOR, clrDodgerBlue);
 
    double curProfBase = GetTotalPositionsProfitInBase();
@@ -1273,13 +1282,61 @@ void PilotOnTimer()
 //+------------------------------------------------------------------+
 //| COUNT UTILITIES                                                  |
 //+------------------------------------------------------------------+
+bool IsBreakTrendPositionComment(const string comment)
+{
+   return (StringFind(comment, "BreakTrend Buy") == 0 || StringFind(comment, "BreakTrend Sell") == 0);
+}
+
+bool IsManagedBreakTrendPositionSelected()
+{
+   if(PositionGetString(POSITION_SYMBOL) != _Symbol) return false;
+   if((ulong)PositionGetInteger(POSITION_MAGIC) == BT_MagicNumber) return true;
+   return IsBreakTrendPositionComment(PositionGetString(POSITION_COMMENT));
+}
+
+bool FindLegacyBreakTrendMagic(ulong &legacyMagic)
+{
+   bool hasCurrentMagicPosition = false;
+   bool foundLegacyPosition = false;
+   bool ambiguousLegacyMagic = false;
+   ulong candidateMagic = 0;
+
+   for(int i = PositionsTotal() - 1; i >= 0; i--)
+   {
+      ulong ticket = PositionGetTicket(i);
+      if(ticket == 0 || PositionGetString(POSITION_SYMBOL) != _Symbol) continue;
+
+      ulong positionMagic = (ulong)PositionGetInteger(POSITION_MAGIC);
+      if(positionMagic == BT_MagicNumber)
+      {
+         hasCurrentMagicPosition = true;
+         continue;
+      }
+      if(!IsBreakTrendPositionComment(PositionGetString(POSITION_COMMENT))) continue;
+
+      if(!foundLegacyPosition)
+      {
+         candidateMagic = positionMagic;
+         foundLegacyPosition = true;
+      }
+      else if(candidateMagic != positionMagic)
+      {
+         ambiguousLegacyMagic = true;
+      }
+   }
+
+   if(hasCurrentMagicPosition || !foundLegacyPosition || ambiguousLegacyMagic) return false;
+   legacyMagic = candidateMagic;
+   return true;
+}
+
 int GetActivePositionCount()
 {
    int count = 0;
    for (int i = PositionsTotal() - 1; i >= 0; i--)
    {
       ulong ticket = PositionGetTicket(i);
-      if (ticket > 0 && PositionGetString(POSITION_SYMBOL) == _Symbol && PositionGetInteger(POSITION_MAGIC) == BT_MagicNumber) count++;
+      if (ticket > 0 && IsManagedBreakTrendPositionSelected()) count++;
    }
    return count;
 }
