@@ -201,6 +201,7 @@ type CardDragSession = {
   shell: HTMLElement;
   baseVisibleIds: string[];
   baseOrder: string[];
+  previewOrder: string[];
   ghost: HTMLElement | null;
   timer: number;
   active: boolean;
@@ -234,6 +235,7 @@ function moveAccountOrder(
 }
 const EMPTY_CARDS_REFRESH_MS = 5_000;
 const CARD_ORDER_SYNC_INTERVAL_MS = 10_000;
+const CARD_ORDER_LOCAL_SETTLE_MS = 5_000;
 const CARD_METRICS_REFRESH_MS = 500;
 const DEFAULT_TELEMETRY_INTERVAL_MS = 1_000;
 const DEFAULT_POLL_INTERVAL_MS = 1_000;
@@ -869,25 +871,33 @@ ${serializedBody ?? ""}`).byteLength;
         nextAccounts.map((account: Account) => account.id)
       );
       try {
+        const orderRequestStartedAt = Date.now();
         const orderResult = await callApi("/dashboard/account-order");
         const serverOrder = Array.isArray(orderResult?.account_order)
           ? orderResult.account_order.filter(
               (id: unknown): id is string => typeof id === "string"
             )
           : [];
-        if (serverOrder.length) {
-          accountOrderIdsRef.current = serverOrder;
-          setAccountOrderIds(serverOrder);
-        } else {
-          const legacyOrder = accountOrderIdsRef.current.filter(id =>
-            availableIds.has(id)
-          );
-          accountOrderIdsRef.current = legacyOrder;
-          setAccountOrderIds(legacyOrder);
-          if (legacyOrder.length) {
-            void callApi("/dashboard/account-order", "PATCH", {
-              accountOrder: legacyOrder,
-            }).catch(() => undefined);
+        const canApplyServerOrder =
+          !cardDragSessionRef.current &&
+          lastAccountOrderChangeAtRef.current <= orderRequestStartedAt &&
+          Date.now() - lastAccountOrderChangeAtRef.current >=
+            CARD_ORDER_LOCAL_SETTLE_MS;
+        if (canApplyServerOrder) {
+          if (serverOrder.length) {
+            accountOrderIdsRef.current = serverOrder;
+            setAccountOrderIds(serverOrder);
+          } else {
+            const legacyOrder = accountOrderIdsRef.current.filter(id =>
+              availableIds.has(id)
+            );
+            accountOrderIdsRef.current = legacyOrder;
+            setAccountOrderIds(legacyOrder);
+            if (legacyOrder.length) {
+              void callApi("/dashboard/account-order", "PATCH", {
+                accountOrder: legacyOrder,
+              }).catch(() => undefined);
+            }
           }
         }
       } catch {
@@ -1255,21 +1265,7 @@ ${serializedBody ?? ""}`).byteLength;
   filteredAccountIdsRef.current = filteredAccounts.map(account => account.id);
   userIdRef.current = user?.id ?? null;
 
-  const persistCardMove = (
-    sourceId: string,
-    targetId: string,
-    visibleIds = filteredAccountIdsRef.current,
-    baseOrder = accountOrderIdsRef.current
-  ) => {
-    const completeOrder = moveAccountOrder(
-      sourceId,
-      targetId,
-      visibleIds,
-      baseOrder,
-      accountIdsRef.current
-    );
-    if (!completeOrder) return;
-
+  const persistAccountOrder = (completeOrder: string[]) => {
     lastAccountOrderChangeAtRef.current = Date.now();
     accountOrderIdsRef.current = completeOrder;
     setAccountOrderIds(completeOrder);
@@ -1306,6 +1302,10 @@ ${serializedBody ?? ""}`).byteLength;
     if (!shell) return;
     const shellRect = shell.getBoundingClientRect();
     const pointerId = event.pointerId;
+    const baseVisibleIds = [...filteredAccountIdsRef.current];
+    const baseOrder = [
+      ...new Set([...accountOrderIdsRef.current, ...accountIdsRef.current]),
+    ];
     const session: CardDragSession = {
       accountId,
       pointerId,
@@ -1314,10 +1314,9 @@ ${serializedBody ?? ""}`).byteLength;
       grabOffsetX: event.clientX - shellRect.left,
       grabOffsetY: event.clientY - shellRect.top,
       shell,
-      baseVisibleIds: [...filteredAccountIdsRef.current],
-      baseOrder: [
-        ...new Set([...accountOrderIdsRef.current, ...accountIdsRef.current]),
-      ],
+      baseVisibleIds,
+      baseOrder,
+      previewOrder: [...baseOrder],
       ghost: null,
       timer: 0,
       active: false,
@@ -1333,18 +1332,13 @@ ${serializedBody ?? ""}`).byteLength;
       setDraggingAccountId(null);
       setDropTargetAccountId(null);
       setDragPreviewAccountOrderIds(null);
-      if (
-        shouldCommit &&
-        session.active &&
-        session.targetId &&
-        session.targetId !== session.accountId
-      ) {
-        persistCardMove(
-          session.accountId,
-          session.targetId,
-          session.baseVisibleIds,
-          session.baseOrder
+      const previewChanged =
+        session.previewOrder.length !== session.baseOrder.length ||
+        session.previewOrder.some(
+          (id, index) => session.baseOrder[index] !== id
         );
+      if (shouldCommit && session.active && previewChanged) {
+        persistAccountOrder(session.previewOrder);
       }
     };
     const onPointerMove = (moveEvent: PointerEvent) => {
@@ -1376,7 +1370,8 @@ ${serializedBody ?? ""}`).byteLength;
           session.baseOrder,
           accountIdsRef.current
         );
-        if (previewOrder) setDragPreviewAccountOrderIds(previewOrder);
+        session.previewOrder = previewOrder ?? [...session.baseOrder];
+        setDragPreviewAccountOrderIds(session.previewOrder);
       }
     };
     const onPointerUp = (upEvent: PointerEvent) => {
