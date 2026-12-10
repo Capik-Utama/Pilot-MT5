@@ -4,7 +4,7 @@
 //+------------------------------------------------------------------+
 #property copyright "Copyright 2026"
 #property link      "https://www.mql5.com"
-#property version   "2.10"
+#property version   "2.11"
 #property description "BreakTrend EA with Persistent Virtual Grid, Min Balance Lock & Clean Async Close"
 #property strict
 
@@ -175,12 +175,13 @@ bool LoadGridState()
 {
    string prefix = GetStateKeyPrefix();
    string countKey = prefix + "Count";
-   if(!GlobalVariableCheck(countKey)) return false;
+   bool hasOpenPositions = (GetActivePositionCount() > 0);
+   if(!GlobalVariableCheck(countKey)) return hasOpenPositions;
 
    int total = (int)MathRound(GlobalVariableGet(countKey));
-   if(total <= 0) return false;
+   if(total < 0) return hasOpenPositions;
 
-   ArrayResize(gridLevels, total);
+   if(total > 0) ArrayResize(gridLevels, total);
    int activeCount = 0;
 
    for(int i = 0; i < total; i++)
@@ -197,7 +198,7 @@ bool LoadGridState()
    if(GlobalVariableCheck(prefix + "MaxDD")) maxDrawdownBase = GlobalVariableGet(prefix + "MaxDD");
    if(GlobalVariableCheck(prefix + "HWM"))   highWatermarkPoints = GlobalVariableGet(prefix + "HWM");
 
-   return (activeCount > 0 || GetActivePositionCount() > 0);
+   return (activeCount > 0 || hasOpenPositions);
 }
 
 void ClearSavedGridState()
@@ -365,11 +366,17 @@ int OnInit()
    if(EnablePilotRemote && EAConnectionToken == "") Print("MT5 Pilot: isi EAConnectionToken dan izinkan https://personal-database.my.id di WebRequest.");
 
    bool restored = LoadGridState();
+   int activePositionsOnInit = GetActivePositionCount();
    if(restored)
    {
-      hasActivePositionInCycle = (GetActivePositionCount() > 0);
-      Print("BreakTrend EA: Melanjutkan Virtual Grid tersimpan (", GetPendingOrderCount(), " pending orders).");
+      hasActivePositionInCycle = (activePositionsOnInit > 0);
+      if(ArraySize(gridLevels) > 0)
+         Print("BreakTrend EA: Melanjutkan state tersimpan (", GetPendingOrderCount(), " level virtual, ", activePositionsOnInit, " posisi).");
+      else
+         Print("BreakTrend EA: Melanjutkan pengelolaan ", activePositionsOnInit, " posisi terbuka; state level virtual tidak ditemukan.");
    }
+   else
+      Print("BreakTrend EA: Tidak ada posisi atau grid tersimpan; grid baru akan dibuat saat tick memenuhi AUTO, jam trading, dan syarat saldo.");
 
    EnforceMinimumBalanceLock();
    
@@ -385,14 +392,9 @@ int OnInit()
 void OnDeinit(const int reason)
 {
    EventKillTimer();
-   if(reason == REASON_REMOVE)
-   {
-      ClearSavedGridState();
-   }
-   else
-   {
-      SaveGridState();
-   }
+   // Detach/re-attach and reload must preserve the cycle. Reset/CLOSE PENDING
+   // explicitly clears saved grid state through ClearSavedGridState().
+   SaveGridState();
 
    ArrayFree(gridLevels);
    ObjectsDeleteAll(0, UIPrefix);
