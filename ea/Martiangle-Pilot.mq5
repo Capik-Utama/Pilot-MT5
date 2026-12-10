@@ -379,7 +379,7 @@ void CreateDashboard() {
    ObjectSetInteger(0, bgName, OBJPROP_XDISTANCE, 250);
    ObjectSetInteger(0, bgName, OBJPROP_YDISTANCE, 15);
    ObjectSetInteger(0, bgName, OBJPROP_XSIZE, 310);
-   ObjectSetInteger(0, bgName, OBJPROP_YSIZE, 372);
+   ObjectSetInteger(0, bgName, OBJPROP_YSIZE, 335);
    ObjectSetInteger(0, bgName, OBJPROP_BGCOLOR, clrBlack);
    ObjectSetInteger(0, bgName, OBJPROP_COLOR, clrDarkGray);
    ObjectSetInteger(0, bgName, OBJPROP_STATE, false);
@@ -403,15 +403,16 @@ void CreateDashboard() {
 
    CreateUIButton("BtnUsd", "USD", 240, 160, 68, 22, clrLime, clrBlack, 12);
    CreateUIButton("BtnIdr", "IDR", 160, 160, 68, 22, clrGray, clrWhite, 12);
-   CreateUIButton("BtnCent", "CENT", 80, 160, 68, 22, clrGray, clrWhite, 12);   CreateUILabel("BasketSLSet", "Basket SL Set: 0", 235, 206, clrYellow, 10, true);
-   CreateUILabel("DailyTargetSet", "Daily Target Set: 0", 235, 224, clrLime, 10, true);
-   CreateUILabel("MaxFloatBuy", "Max Float Buy: 0", 235, 242, clrLightSkyBlue, 11, true);
-   CreateUILabel("MaxFloatSell", "Max Float Sell: 0", 235, 260, clrLightSkyBlue, 11, true);
-   CreateUILabel("Running", "Running: 0", 235, 278, clrLime, 12, true);
-   CreateUILabel("Profit", "Profit: 0", 235, 298, clrLime, 16, true);
-   CreateUILabel("Status", "Status: ACTIVE", 235, 326, clrWhite, 10, true);
+   CreateUIButton("BtnCent", "CENT", 80, 160, 68, 22, clrGray, clrWhite, 12);
+   CreateUILabel("BasketSLSet", "Basket SL Set: 0", 235, 188, clrYellow, 10, true);
+   CreateUILabel("DailyTargetSet", "Daily Target Set: 0", 235, 204, clrLime, 10, true);
+   CreateUILabel("MaxFloatBuy", "Max Float Buy: 0", 235, 220, clrLightSkyBlue, 11, true);
+   CreateUILabel("MaxFloatSell", "Max Float Sell: 0", 235, 236, clrLightSkyBlue, 11, true);
+   CreateUILabel("Running", "Running: 0", 235, 256, clrLime, 12, true);
+   CreateUILabel("Profit", "Profit: 0", 235, 276, clrLime, 16, true);
+   CreateUILabel("Status", "Status: ACTIVE", 235, 296, clrWhite, 10, true);
 
-   CreateUIButton("BtnReset", "RESET ALL", 230, 346, 220, 24, clrBlue, clrWhite, 14);
+   CreateUIButton("BtnReset", "RESET ALL", 230, 316, 220, 24, clrBlue, clrWhite, 14);
 
    UpdateCurrencyButtonsUI();
 }

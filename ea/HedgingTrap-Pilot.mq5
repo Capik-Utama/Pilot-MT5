@@ -1005,7 +1005,7 @@ void CreateDashboard()
       ObjectSetInteger(0, bgName, OBJPROP_XDISTANCE, 250); 
       ObjectSetInteger(0, bgName, OBJPROP_YDISTANCE, 15);  
       ObjectSetInteger(0, bgName, OBJPROP_XSIZE, 310);     
-      ObjectSetInteger(0, bgName, OBJPROP_YSIZE, 378);
+      ObjectSetInteger(0, bgName, OBJPROP_YSIZE, 345);
       ObjectSetInteger(0, bgName, OBJPROP_BGCOLOR, clrBlack); 
       ObjectSetInteger(0, bgName, OBJPROP_COLOR, clrDarkGray); 
       ObjectSetInteger(0, bgName, OBJPROP_STATE, false);
@@ -1032,17 +1032,17 @@ void CreateDashboard()
    CreateUIButton("BtnIdr", "IDR", 160, 170, 68, 22, clrGray, clrWhite, 12);
    CreateUIButton("BtnCent", "CENT", 80, 170, 68, 22, clrGray, clrWhite, 12);
 
-   CreateUILabel("BasketSLSet", "SL: 0", 235, 200, clrOrange, 10, true);
-   CreateUILabel("TargetProfitSet", "Target Harian: 0", 235, 220, clrLime, 10, true);
-   CreateUILabel("PendingOrders", "Posisi Aktiv: 0", 235, 240, clrWhite, 10, true);
-   CreateUILabel("MaxFloat", "Max DD: 0", 235, 260, clrDeepSkyBlue, 11, true);
-   CreateUILabel("Running", "Running: 0", 235, 280, clrLime, 11, true);
-   CreateUILabel("Profit", "Profit: 0", 235, 300, clrLime, 12, true);
+   CreateUILabel("BasketSLSet", "SL: 0", 235, 198, clrOrange, 10, true);
+   CreateUILabel("TargetProfitSet", "Target Harian: 0", 235, 214, clrLime, 10, true);
+   CreateUILabel("PendingOrders", "Posisi Aktiv: 0", 235, 230, clrWhite, 10, true);
+   CreateUILabel("MaxFloat", "Max DD: 0", 235, 246, clrDeepSkyBlue, 11, true);
+   CreateUILabel("Running", "Running: 0", 235, 266, clrLime, 11, true);
+   CreateUILabel("Profit", "Profit: 0", 235, 286, clrLime, 12, true);
    
    // Label Status (Warna Putih)
-   CreateUILabel("StatusText", "Status: Running", 235, 322, clrWhite, 11, true);
+   CreateUILabel("StatusText", "Status: Running", 235, 306, clrWhite, 11, true);
 
-   CreateUIButton("BtnReset", "RESET HISTORY PROFIT", 235, 350, 220, 24, clrBlue, clrWhite, 12);
+   CreateUIButton("BtnReset", "RESET HISTORY PROFIT", 235, 326, 220, 24, clrBlue, clrWhite, 12);
 
    UpdateCurrencyButtonsUI();
 }
