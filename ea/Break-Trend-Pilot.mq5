@@ -352,6 +352,11 @@ int OnInit()
    
    InpUsdToIdr = BT_USDIDRRate;
    PilotRestoreConfigState();
+   // A value changed in the MT5 Inputs dialog must take precedence over the
+   // previous Pilot state restored from the common files directory.
+   BT_USDIDRRate = InpUSDIDRRate;
+   InpUsdToIdr = BT_USDIDRRate;
+   PilotSaveConfigState();
    // Break-Trend starts in AUTO after reload; remote commands can still
    // switch it to MANUAL or AUTO afterward.
    isAutoTradingActive = true;
