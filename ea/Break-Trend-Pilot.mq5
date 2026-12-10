@@ -33,7 +33,7 @@ input int InputPengirimanInfoKePilotMs = 1000;
 input int InputPengecekanPerintahPilotMs = 1000;
 
 input group "=== Grid & Order Settings ==="
-input int      InpGridDistance    = 250;     // Order Distance (in Points)
+input int      InpGridDistance    = 500;     // Order Distance (in Points)
 input int      InpMaxLevels       = 100;     // Max Grid Levels per side
 input double   InpStartLot        = 0.01;   // Starting Lot Size
 input double   InpLotMultiplier   = 1.2;    // Martingale Lot Multiplier
@@ -54,7 +54,7 @@ input ENUM_DISPLAY_CURRENCY InpDisplayCurrency = CURR_IDR; // Default mata uang 
 input double    InpUSDIDRRate     = 18000.0; // Kurs USD ke IDR
 
 input group "== Pengaturan Waktu (SERVER TIME) =="
-input bool   InpUseTimer      = true;
+input bool   InpUseTimer      = false;
 input int    InpStartHour     = 0;
 input int    InpStartMinute   = 0;
 input int    InpEndHour       = 22;
@@ -1022,9 +1022,7 @@ void CreateDashboard()
    ObjectSetString(0, bgName, OBJPROP_TEXT, "");
    ObjectSetInteger(0, bgName, OBJPROP_BACK, false);
 
-   ObjectDelete(0, UIPrefix + "Header");
-   CreateUIButton("HeaderCentered", "*BreakTrend*", 250, 15, 310, 34, clrBlack, clrLime, 20);
-   ObjectSetInteger(0, UIPrefix + "HeaderCentered", OBJPROP_BORDER_COLOR, clrDarkGray);
+   CreateUILabel("Header", "***BreakTrend***", 240, 16, clrLime, 20, true);
 
    CreateUIButton("BtnManual", "MANUAL", 240, 50, 105, 22, (!isAutoTradingActive ? clrGray : clrGray), clrWhite, 11);
    CreateUIButton("BtnAuto", "AUTO", 115, 50, 105, 22, (isAutoTradingActive ? clrLime : clrGray), clrWhite, 11);
