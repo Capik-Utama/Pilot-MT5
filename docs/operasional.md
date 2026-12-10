@@ -55,3 +55,8 @@ Pada editor parameter BreakTrend, **Saldo minimum**, **Target SL**, dan **Target
 BreakTrend menyimpan state virtual grid saat EA dilepas dari chart, timeframe berubah, parameter dimuat ulang, atau terminal ditutup. Saat dipasang kembali, EA melanjutkan posisi dan grid yang cocok dengan simbol serta Magic Number yang sama. Jika Magic berbeda, EA dapat mengenali posisi BreakTrend dari komentar `BreakTrend Buy`/`BreakTrend Sell`; bila hanya ada satu Magic lama yang cocok, EA memakai Magic tersebut untuk memuat state grid. Posisi manual atau posisi EA lain tanpa komentar itu tidak diadopsi. Jika state level virtual tidak tersedia, posisi yang dikenali tetap dikelola, tetapi level grid yang hilang tidak direka ulang.
 
 Dashboard menampilkan **Grid Virtual** dan **Posisi** secara terpisah. Angka grid menghitung level pending internal, bukan posisi terbuka atau pending order broker; karena itu grid dapat bernilai 0 sementara posisi tetap terbuka dan dikelola. Jika tidak ada posisi maupun level virtual aktif, EA membuat grid baru pada tick berikutnya hanya saat AUTO aktif, jam trading mengizinkan, dan saldo memenuhi batas minimum. Tombol **RESET & RESTART GRID** dan **CLOSE PENDING** tetap menghapus state grid dengan sengaja.
+
+
+### Perintah BUY/SELL dari Pilot
+
+Perintah **BUY** atau **SELL** dari Pilot membuka market order memakai lot awal BreakTrend yang dinormalisasi sesuai spesifikasi simbol. Order memakai Magic Number dan komentar BreakTrend, sehingga floating profit, BEP basket, trailing/SL basket, serta perintah penutupan menghitungnya bersama posisi BreakTrend lain. Jumlah **Grid Virtual** hanya menghitung level pending internal; order market BUY/SELL tidak menambah angka tersebut.

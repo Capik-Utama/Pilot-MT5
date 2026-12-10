@@ -4,7 +4,7 @@
 //+------------------------------------------------------------------+
 #property copyright "Copyright 2026"
 #property link      "https://www.mql5.com"
-#property version   "2.12"
+#property version   "2.13"
 #property description "BreakTrend EA with Persistent Virtual Grid, Min Balance Lock & Clean Async Close"
 #property strict
 
@@ -117,6 +117,8 @@ int  GetActivePositionCount();
 int  GetPendingOrderCount();
 bool IsManagedBreakTrendPositionSelected();
 bool FindLegacyBreakTrendMagic(ulong &legacyMagic);
+double NormalizePilotOrderVolume(const double requestedLot);
+bool OpenPilotMarketPosition(const bool isBuy, string &result);
 double GetTodayClosedProfitInBase();
 bool ProcessGlobalTP_SL();
 void CheckFillingMode();
@@ -1262,6 +1264,8 @@ void PilotPollCommands()
    if(commandId==""||action=="")return; if(!PilotAck(commandId,"accepted","Perintah diterima EA."))return;
    bool success=true; string result="";
    if(action=="config"){success=payload!=""&&PilotApplyConfig(payload);result=success?"Konfigurasi remote diterapkan.":"Payload konfigurasi tidak valid.";}
+   else if(action=="buy") success=OpenPilotMarketPosition(true,result);
+   else if(action=="sell") success=OpenPilotMarketPosition(false,result);
    else if(action=="auto"){isAutoTradingActive=IsBalanceSufficient();success=isAutoTradingActive;result=success?"Mode Auto aktif.":"Mode Auto ditolak: saldo minimum tidak terpenuhi.";}
    else if(action=="manual"){isAutoTradingActive=false;result="Mode Manual aktif.";}
    else if(action=="close_all"){CloseAllAndReset(false);result="Semua posisi dan grid ditutup.";}
@@ -1350,4 +1354,49 @@ int GetPendingOrderCount()
       if(gridLevels[i].active) count++;
    }
    return count;
+}
+
+
+double NormalizePilotOrderVolume(const double requestedLot)
+{
+   double minLot = SymbolInfoDouble(_Symbol, SYMBOL_VOLUME_MIN);
+   double maxLot = SymbolInfoDouble(_Symbol, SYMBOL_VOLUME_MAX);
+   double lotStep = SymbolInfoDouble(_Symbol, SYMBOL_VOLUME_STEP);
+   if(requestedLot <= 0.0 || minLot <= 0.0 || maxLot < minLot) return 0.0;
+
+   double volume = MathMax(minLot, MathMin(maxLot, requestedLot));
+   if(lotStep > 0.0) volume = MathRound(volume / lotStep) * lotStep;
+   volume = NormalizeDouble(MathMax(minLot, MathMin(maxLot, volume)), 8);
+   return (volume >= minLot && volume <= maxLot) ? volume : 0.0;
+}
+
+bool OpenPilotMarketPosition(const bool isBuy, string &result)
+{
+   string side = isBuy ? "BUY" : "SELL";
+   double volume = NormalizePilotOrderVolume(BT_StartLot);
+   if(volume <= 0.0)
+   {
+      result = "Order " + side + " gagal: lot awal tidak valid untuk simbol ini.";
+      Print("MT5 Pilot: ", result);
+      return false;
+   }
+
+   string comment = isBuy ? "BreakTrend Buy" : "BreakTrend Sell";
+   bool sent = isBuy
+      ? trade.Buy(volume, _Symbol, 0.0, 0.0, 0.0, comment)
+      : trade.Sell(volume, _Symbol, 0.0, 0.0, 0.0, comment);
+   uint retcode = trade.ResultRetcode();
+   bool executed = sent && (retcode == TRADE_RETCODE_DONE || retcode == TRADE_RETCODE_DONE_PARTIAL);
+   if(!executed)
+   {
+      result = StringFormat("Order %s gagal (retcode %u): %s", side, retcode, trade.ResultRetcodeDescription());
+      Print("MT5 Pilot: ", result);
+      return false;
+   }
+
+   hasActivePositionInCycle = true;
+   SaveGridState();
+   result = StringFormat("Order %s berhasil dibuka dengan lot %s dan masuk ke basket BreakTrend.", side, DoubleToString(volume, 8));
+   Print("MT5 Pilot: ", result);
+   return true;
 }
