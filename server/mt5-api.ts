@@ -22,7 +22,6 @@ import {
   mt5CommandEvents,
   pilotUserAccess,
   pilotUserAccountAccess,
-  pilotUserPreferences,
   users,
 } from "../drizzle/schema";
 import {
@@ -341,15 +340,20 @@ export function registerMt5ApiRoutes(app: Express) {
                 .orderBy(mt5Accounts.createdAt)
                 .limit(25);
         const allowedIds = new Set(allowedRows.map(row => row.accountId));
+        const preferenceClient = getSupabaseAdminClient();
         if (req.method === "GET") {
-          const preference = await db
-            .select({ accountOrder: pilotUserPreferences.accountOrder })
-            .from(pilotUserPreferences)
-            .where(eq(pilotUserPreferences.userId, user.id))
-            .limit(1);
-          const accountOrder = (preference[0]?.accountOrder ?? []).filter(
-            id => allowedIds.has(id)
-          );
+          const { data: preference, error } = await preferenceClient
+            .from("pilot_user_preferences")
+            .select("account_order")
+            .eq("user_id", user.id)
+            .maybeSingle();
+          if (error) return fail(res, 500, "Urutan kartu gagal dibaca.");
+          const accountOrder = Array.isArray(preference?.account_order)
+            ? preference.account_order.filter(
+                (id: unknown): id is string =>
+                  typeof id === "string" && allowedIds.has(id)
+              )
+            : [];
           return json(res, 200, { account_order: accountOrder });
         }
         const requestedOrder = req.body?.accountOrder;
@@ -362,17 +366,17 @@ export function registerMt5ApiRoutes(app: Express) {
         const accountOrder = [...new Set(requestedOrder as string[])];
         if (accountOrder.some(id => !allowedIds.has(id)))
           return fail(res, 400, "Urutan berisi akun yang tidak dapat diakses.");
-        await db
-          .insert(pilotUserPreferences)
-          .values({
-            userId: user.id,
-            accountOrder,
-            updatedAt: new Date(),
-          })
-          .onConflictDoUpdate({
-            target: pilotUserPreferences.userId,
-            set: { accountOrder, updatedAt: new Date() },
-          });
+        const { error } = await preferenceClient
+          .from("pilot_user_preferences")
+          .upsert(
+            {
+              user_id: user.id,
+              account_order: accountOrder,
+              updated_at: new Date().toISOString(),
+            },
+            { onConflict: "user_id" }
+          );
+        if (error) return fail(res, 500, "Urutan kartu gagal disimpan.");
         return json(res, 200, { ok: true, account_order: accountOrder });
       }
       if (path === "/dashboard/logs" && req.method === "GET") {
