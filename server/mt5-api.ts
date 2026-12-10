@@ -26,10 +26,7 @@ import {
 } from "../drizzle/schema";
 import {
   autoBalanceRejectionMessage,
-  checkMinimumAutoBalance,
-  DEFAULT_MINIMUM_AUTO_BALANCE,
-  hedgingTrapMinimumAutoBalance,
-  MINIMUM_AUTO_BALANCE,
+  checkAutoAccountHealth,
 } from "../shared/mt5-auto-safety";
 import {
   isLegacyTrendConfig,
@@ -83,48 +80,24 @@ const panelFromEaConfig = (config: unknown): EaPanel => {
   if (value && Object.hasOwn(value, "GridDistance")) return "trend-by-capik";
   return isLegacyTrendConfig(config) ? "trend-by-capik" : "grid-by-capik";
 };
-const minimumAutoBalance = (config: unknown) => {
-  const value = (config as Obj | null)?.MinimumAutoBalanceUSD;
-  return finite(value, MINIMUM_AUTO_BALANCE.min, MINIMUM_AUTO_BALANCE.max)
-    ? value
-    : DEFAULT_MINIMUM_AUTO_BALANCE;
-};
-const autoBalanceError = (
-  account: Obj,
-  minimumBalance?: number
-): string | null => {
+const autoBalanceError = (account: Obj): string | null => {
   if (!account.telemetryReceived)
     return "AUTO requires balance telemetry before activation.";
   const lastSeen = date(account.lastSeenAt);
   if (!lastSeen || Date.now() - lastSeen.getTime() > ONLINE_WINDOW_MS)
     return "AUTO requires fresh balance telemetry; wait for the next EA update.";
-  const threshold =
-    minimumBalance ??
-    (account.eaPanel === "hedgingtrap"
-      ? finite(
-          account.minimumBalanceSet,
-          MINIMUM_AUTO_BALANCE.min,
-          MINIMUM_AUTO_BALANCE.max
-        )
-        ? account.minimumBalanceSet
-        : (hedgingTrapMinimumAutoBalance(
-            DEFAULT_MINIMUM_AUTO_BALANCE,
-            account.currency,
-            account.isCentAccount,
-            account.displayRate
-          ) ?? 0)
-      : minimumAutoBalance(account.eaConfig));
-  const check = checkMinimumAutoBalance(
+  const check = checkAutoAccountHealth(
     account.balance,
+    account.equity,
     account.currency,
-    account.isCentAccount,
-    threshold
+    account.isCentAccount
   );
   return check.allowed
     ? null
     : autoBalanceRejectionMessage(
         check,
         account.balance,
+        account.equity,
         account.currency,
         account.isCentAccount
       );
@@ -818,7 +791,8 @@ export function registerMt5ApiRoutes(app: Express) {
       if (path === "/dashboard/tokens" && req.method === "GET") {
         res.setHeader("Cache-Control", "no-store, private, max-age=0");
         res.setHeader("Pragma", "no-cache");
-        if (!requireOwner()) return fail(res, 403, "Only the owner can view tokens.");
+        if (!requireOwner())
+          return fail(res, 403, "Only the owner can view tokens.");
         const rows = await db
           .select({
             id: mt5Accounts.id,
@@ -849,7 +823,8 @@ export function registerMt5ApiRoutes(app: Express) {
       }
       if (path === "/dashboard/tokens" && req.method === "POST") {
         res.setHeader("Cache-Control", "no-store, private, max-age=0");
-        if (!requireOwner()) return fail(res, 403, "Only the owner can generate tokens.");
+        if (!requireOwner())
+          return fail(res, 403, "Only the owner can generate tokens.");
         const requestedCount = body(req)?.count;
         if (
           typeof requestedCount !== "number" ||
@@ -864,7 +839,11 @@ export function registerMt5ApiRoutes(app: Express) {
           .where(eq(mt5Accounts.ownerId, user.id));
         const available = 10 - Number(existing[0]?.n || 0);
         if (requestedCount > available)
-          return fail(res, 429, `Maksimal ${available} token lagi dapat dibuat.`);
+          return fail(
+            res,
+            429,
+            `Maksimal ${available} token lagi dapat dibuat.`
+          );
         const now = new Date();
         const generated = Array.from({ length: requestedCount }, () => {
           const token = randomBytes(32).toString("base64url");
@@ -1007,7 +986,6 @@ export function registerMt5ApiRoutes(app: Express) {
           maxDdBuy: mt5Accounts.maxDdBuy,
           maxDdSell: mt5Accounts.maxDdSell,
           eaPanel: mt5Accounts.eaPanel,
-          minimumBalanceSet: mt5Accounts.minimumBalanceSet,
           basketSlSet: mt5Accounts.basketSlSet,
           basketSlType: mt5Accounts.basketSlType,
           basketTpSet: mt5Accounts.basketTpSet,
@@ -1206,19 +1184,7 @@ export function registerMt5ApiRoutes(app: Express) {
           Date.now() - (date(a.lastSeenAt)?.getTime() || 0) > ONLINE_WINDOW_MS
         )
           return fail(res, 409, "EA offline or heartbeat expired.");
-        const configMinimum = minimumAutoBalance(cfg);
-        const accountUnitMinimum =
-          panel === "grid-by-capik"
-            ? configMinimum
-            : (hedgingTrapMinimumAutoBalance(
-                configMinimum,
-                a.currency,
-                a.isCentAccount,
-                a.displayRate
-              ) ?? 0);
-        const restoreAuto =
-          a.eaMode === "auto" &&
-          autoBalanceError(a, accountUnitMinimum) === null;
+        const restoreAuto = a.eaMode === "auto" && autoBalanceError(a) === null;
         const created = await db
           .transaction(async (tx: any) => {
             const locked = await tx
@@ -1408,14 +1374,6 @@ export function registerMt5ApiRoutes(app: Express) {
             (!Number.isInteger(b.pendingOrders) ||
               b.pendingOrders < 0 ||
               b.pendingOrders > 1e6)) ||
-          (b.minimumBalanceSet !== undefined &&
-            !finite(b.minimumBalanceSet, 0, 1e15)) ||
-          (b.minimumBalanceUsdSet !== undefined &&
-            !finite(
-              b.minimumBalanceUsdSet,
-              MINIMUM_AUTO_BALANCE.min,
-              MINIMUM_AUTO_BALANCE.max
-            )) ||
           (b.basketTpSet !== undefined &&
             !finite(b.basketTpSet, -1e12, 1e15)) ||
           (b.eaStatus !== undefined &&
@@ -1491,36 +1449,13 @@ export function registerMt5ApiRoutes(app: Express) {
             "grid-by-capik";
           const effectiveConfig =
             sync && b.eaConfig !== undefined
-              ? {
-                  ...(currentAccount.eaConfig ?? {}),
-                  ...b.eaConfig,
-                  MinimumAutoBalanceUSD:
-                    b.eaConfig.MinimumAutoBalanceUSD ??
-                    currentAccount.eaConfig?.MinimumAutoBalanceUSD ??
-                    DEFAULT_MINIMUM_AUTO_BALANCE,
-                }
+              ? { ...(currentAccount.eaConfig ?? {}), ...b.eaConfig }
               : currentAccount.eaConfig;
-          const isHedgingTrap = effectivePanel === "hedgingtrap";
-          const effectiveMinimumBalance = isHedgingTrap
-            ? (hedgingTrapMinimumAutoBalance(
-                b.minimumBalanceUsdSet ?? DEFAULT_MINIMUM_AUTO_BALANCE,
-                b.currency,
-                b.isCentAccount,
-                b.displayRate
-              ) ?? 0)
-            : effectivePanel === "trend-by-capik"
-              ? (hedgingTrapMinimumAutoBalance(
-                  minimumAutoBalance(effectiveConfig),
-                  b.currency,
-                  b.isCentAccount,
-                  b.displayRate
-                ) ?? 0)
-              : minimumAutoBalance(effectiveConfig);
-          const balanceCheck = checkMinimumAutoBalance(
+          const balanceCheck = checkAutoAccountHealth(
             b.balance,
+            b.equity,
             b.currency,
-            b.isCentAccount,
-            effectiveMinimumBalance
+            b.isCentAccount
           );
           telemetryMode =
             b.eaMode === "auto" && balanceCheck.allowed ? "auto" : "manual";
@@ -1528,6 +1463,7 @@ export function registerMt5ApiRoutes(app: Express) {
             telemetryAutoError = autoBalanceRejectionMessage(
               balanceCheck,
               b.balance,
+              b.equity,
               b.currency,
               b.isCentAccount
             );
@@ -1548,9 +1484,6 @@ export function registerMt5ApiRoutes(app: Express) {
               (b.eaConfig !== undefined
                 ? panelFromEaConfig(b.eaConfig)
                 : (normalizePanel(currentAccount.eaPanel) ?? "grid-by-capik")),
-            minimumBalanceSet: isHedgingTrap
-              ? effectiveMinimumBalance
-              : (b.minimumBalanceSet ?? currentAccount.minimumBalanceSet ?? 0),
             basketSlSet: b.basketSlSet,
             basketSlType: b.basketSlType,
             basketTpSet: b.basketTpSet ?? currentAccount.basketTpSet ?? 0,
@@ -1572,14 +1505,7 @@ export function registerMt5ApiRoutes(app: Express) {
             lastSeenAt: new Date(),
             updatedAt: new Date(),
           };
-          if (sync && b.eaConfig !== undefined)
-            update.eaConfig = {
-              ...b.eaConfig,
-              MinimumAutoBalanceUSD:
-                b.eaConfig.MinimumAutoBalanceUSD ??
-                currentAccount.eaConfig?.MinimumAutoBalanceUSD ??
-                DEFAULT_MINIMUM_AUTO_BALANCE,
-            };
+          if (sync && b.eaConfig !== undefined) update.eaConfig = b.eaConfig;
           await tx
             .update(mt5Accounts)
             .set(update)

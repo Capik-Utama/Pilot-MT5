@@ -44,7 +44,6 @@ input int       InputJarakGrid        = 500;
 input int       InputJarakTrailingPending = 250;
 
 input group "== Pengaman Perdagangan =="
-input double InputMinimumAutoBalanceUSD = 10.0; // Nilai minimum dalam unit akun, sama seperti Basket SL/Daily Target.
 
 input group "== Penutupan (Stop Loss & Target Harian) =="
 input ENUM_CL_TYPE InputJenisBatasRugi   = CL_NILAI_UANG;
@@ -80,7 +79,6 @@ ENUM_TS_MODE ModeTrailing = InputModeTrailing;
 int MulaiTrailingPoin = InputMulaiTrailingPoin;
 int KunciProfitPoin = InputKunciProfitPoin;
 int LangkahTrailingPoin = InputLangkahTrailingPoin;
-double MinimumAutoBalanceUSD = InputMinimumAutoBalanceUSD;
 
 CTrade trade;
 double VSL_BuyPrice = 0, VSL_SellPrice = 0;
@@ -186,13 +184,7 @@ int OnInit() {
    ModeTrailing = InputModeTrailing;
    MulaiTrailingPoin = InputMulaiTrailingPoin;
    KunciProfitPoin = InputKunciProfitPoin;
-   LangkahTrailingPoin = InputLangkahTrailingPoin;
-   MinimumAutoBalanceUSD = InputMinimumAutoBalanceUSD;
-   if(!MathIsValidNumber(MinimumAutoBalanceUSD) || MinimumAutoBalanceUSD < 0.01 || MinimumAutoBalanceUSD > 1000000000000.0) {
-      MinimumAutoBalanceUSD = 10.0;
-      Print("MT5 Pilot: input minimum saldo AUTO tidak valid; memakai default 10 unit akun.");
-   }
-   InputConfigSnapshot = PilotConfigJson(true);
+   LangkahTrailingPoin = InputLangkahTrailingPoin;   InputConfigSnapshot = PilotConfigJson(true);
    ResetTime = (datetime)SeriesInfoInteger(_Symbol, PERIOD_D1, SERIES_LASTBAR_DATE);
    LastDayReset = ResetTime;
    trade.LogLevel(LOG_LEVEL_NO);
@@ -244,9 +236,6 @@ bool IsCentAccount() {
    return false;
 }
 
-double MinimumAutoBalanceAccountUnits() {
-   return MinimumAutoBalanceUSD;
-}
 
 string FormatNumberId(double amount, int decimalPlaces) {
    long scale = 1;
@@ -286,11 +275,6 @@ string FormatCurrency(double amount) {
 
 bool PilotAutoBalanceAllows(string &reason) {
    reason = "";
-   if(!MathIsValidNumber(MinimumAutoBalanceUSD) || MinimumAutoBalanceUSD < 0.01 || MinimumAutoBalanceUSD > 1000000000000.0) {
-      reason = "parameter minimum AUTO harus berupa nilai unit akun positif yang valid.";
-      return false;
-   }
-
    string currency = AccountInfoString(ACCOUNT_CURRENCY);
    StringToUpper(currency);
    bool currencyIsIdrCent = currency == "IDC";
@@ -305,16 +289,11 @@ bool PilotAutoBalanceAllows(string &reason) {
    }
 
    bool centUnits = currencyIsCent;
-   double requiredBalance = MinimumAutoBalanceAccountUnits();
    double balance = AccountInfoDouble(ACCOUNT_BALANCE);
-   string balanceUnit = currencyIsIdrCent ? "IDC" : (centUnits ? "USC" : "USD");
-   if(!MathIsValidNumber(balance)) {
-      reason = "saldo akun belum valid.";
-      return false;
-   }
-   if(balance < requiredBalance) {
-      reason = StringFormat("saldo %.2f %s di bawah minimum AUTO %.2f %s.",
-         balance, balanceUnit, requiredBalance, balanceUnit);
+   double equity = AccountInfoDouble(ACCOUNT_EQUITY);
+   if(!MathIsValidNumber(balance) || !MathIsValidNumber(equity) ||
+      balance <= 0.0 || equity <= 0.0) {
+      reason = "saldo/equity akun nol atau negatif; AUTO dikunci ke MANUAL.";
       return false;
    }
    return true;
@@ -424,10 +403,7 @@ void CreateDashboard() {
 
    CreateUIButton("BtnUsd", "USD", 240, 160, 68, 22, clrLime, clrBlack, 12);
    CreateUIButton("BtnIdr", "IDR", 160, 160, 68, 22, clrGray, clrWhite, 12);
-   CreateUIButton("BtnCent", "CENT", 80, 160, 68, 22, clrGray, clrWhite, 12);
-
-   CreateUILabel("MinimumBalance", "Saldo Minimum: 0 USD", 235, 188, clrDodgerBlue, 10, true);
-   CreateUILabel("BasketSLSet", "Basket SL Set: 0", 235, 206, clrYellow, 10, true);
+   CreateUIButton("BtnCent", "CENT", 80, 160, 68, 22, clrGray, clrWhite, 12);   CreateUILabel("BasketSLSet", "Basket SL Set: 0", 235, 206, clrYellow, 10, true);
    CreateUILabel("DailyTargetSet", "Daily Target Set: 0", 235, 224, clrLime, 10, true);
    CreateUILabel("MaxFloatBuy", "Max Float Buy: 0", 235, 242, clrLightSkyBlue, 11, true);
    CreateUILabel("MaxFloatSell", "Max Float Sell: 0", 235, 260, clrLightSkyBlue, 11, true);
@@ -445,18 +421,13 @@ void RefreshDashboardUI() {
       CreateDashboard();
    }
 
-   UpdateCurrencyButtonsUI();
-
-   string minimumBalanceText = "Saldo Minimum: " + FormatCurrency(MinimumAutoBalanceAccountUnits());
-   string slText = "";
+   UpdateCurrencyButtonsUI();   string slText = "";
    if(JenisBatasRugi == CL_NILAI_UANG) slText = "Basket SL Set: -" + FormatCurrency(BatasKerugian);
    else slText = StringFormat("Basket SL Set: -%.1f%%", BatasKerugian);
 
    string dtText = "Daily Target Set: " + FormatCurrency(TargetHarian);
 
-   ObjectSetString(0, UIPrefix + "BasketSLSet", OBJPROP_TEXT, slText);
-   ObjectSetString(0, UIPrefix + "MinimumBalance", OBJPROP_TEXT, minimumBalanceText);
-   ObjectSetString(0, UIPrefix + "DailyTargetSet", OBJPROP_TEXT, dtText);
+   ObjectSetString(0, UIPrefix + "BasketSLSet", OBJPROP_TEXT, slText);   ObjectSetString(0, UIPrefix + "DailyTargetSet", OBJPROP_TEXT, dtText);
 
    // Update current floating statistics and historical peak floating values.
    UpdateFloatingStats();
@@ -762,7 +733,7 @@ string PilotConfigJson(const bool fromInputs) {
       ",\"MulaiTrailingPoin\":" + IntegerToString(fromInputs ? InputMulaiTrailingPoin : MulaiTrailingPoin) +
       ",\"KunciProfitPoin\":" + IntegerToString(fromInputs ? InputKunciProfitPoin : KunciProfitPoin) +
       ",\"LangkahTrailingPoin\":" + IntegerToString(fromInputs ? InputLangkahTrailingPoin : LangkahTrailingPoin) +
-      ",\"MinimumAutoBalanceUSD\":" + DoubleToString(fromInputs ? InputMinimumAutoBalanceUSD : MinimumAutoBalanceUSD, 2) + "}";
+      "}";
 }
 
 string PilotConfigStateFile() {
@@ -822,8 +793,6 @@ bool PilotRestoreConfigState() {
    if(PilotJsonNumber(savedInputs, "MulaiTrailingPoin", -1) != InputMulaiTrailingPoin) MulaiTrailingPoin = InputMulaiTrailingPoin;
    if(PilotJsonNumber(savedInputs, "KunciProfitPoin", -1) != InputKunciProfitPoin) KunciProfitPoin = InputKunciProfitPoin;
    if(PilotJsonNumber(savedInputs, "LangkahTrailingPoin", -1) != InputLangkahTrailingPoin) LangkahTrailingPoin = InputLangkahTrailingPoin;
-   if(PilotJsonNumber(savedInputs, "MinimumAutoBalanceUSD", -1) != InputMinimumAutoBalanceUSD) MinimumAutoBalanceUSD = InputMinimumAutoBalanceUSD;
-
    if(MataUangTampilan == MATA_CENT) CurrentCurrencyMode = 1;
    else if(MataUangTampilan == MATA_IDR) CurrentCurrencyMode = 2;
    else CurrentCurrencyMode = 0;
@@ -834,9 +803,6 @@ bool PilotRestoreConfigState() {
 }
 
 bool PilotApplyConfig(const string json) {
-   double configuredMinimumUsd = PilotJsonNumber(json, "MinimumAutoBalanceUSD", MinimumAutoBalanceUSD);
-   if(!MathIsValidNumber(configuredMinimumUsd) || configuredMinimumUsd < 0.01 || configuredMinimumUsd > 1000000000.0)
-      return false;
    ModePerdagangan = (ENUM_TRADE_MODE)PilotJsonNumber(json, "ModePerdagangan", ModePerdagangan);
    MataUangTampilan = (ENUM_DISPLAY_CURRENCY)PilotJsonNumber(json, "MataUangTampilan", MataUangTampilan);
    KursUSD_IDR = PilotJsonNumber(json, "KursUSD_IDR", KursUSD_IDR);
@@ -857,9 +823,7 @@ bool PilotApplyConfig(const string json) {
    ModeTrailing = (ENUM_TS_MODE)PilotJsonNumber(json, "ModeTrailing", ModeTrailing);
    MulaiTrailingPoin = (int)PilotJsonNumber(json, "MulaiTrailingPoin", MulaiTrailingPoin);
    KunciProfitPoin = (int)PilotJsonNumber(json, "KunciProfitPoin", KunciProfitPoin);
-   LangkahTrailingPoin = (int)PilotJsonNumber(json, "LangkahTrailingPoin", LangkahTrailingPoin);
-   MinimumAutoBalanceUSD = configuredMinimumUsd;
-   if(MataUangTampilan == MATA_CENT) CurrentCurrencyMode = 1;
+   LangkahTrailingPoin = (int)PilotJsonNumber(json, "LangkahTrailingPoin", LangkahTrailingPoin);   if(MataUangTampilan == MATA_CENT) CurrentCurrencyMode = 1;
    else if(MataUangTampilan == MATA_IDR) CurrentCurrencyMode = 2;
    else CurrentCurrencyMode = 0;
    InpUsdToIdr = KursUSD_IDR;
@@ -939,7 +903,6 @@ void PilotSendTelemetry() {
       ",\"runningFloat\":" + DoubleToString(floating, 2) +
       ",\"openPositions\":" + IntegerToString(openPositions) +
       ",\"eaPanel\":\"grid-by-capik\"" +
-      ",\"minimumBalanceSet\":" + DoubleToString(MinimumAutoBalanceAccountUnits(), 2) +
       ",\"eaStatus\":\"" + PilotJsonEscape(eaStatus) + "\"" +
       ",\"profit\":" + DoubleToString(PilotDailyProfit(), 2) +
       ",\"floatingProfit\":" + DoubleToString(floating, 2) +

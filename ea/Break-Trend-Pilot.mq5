@@ -40,7 +40,6 @@ input double   InpLotMultiplier   = 1.2;    // Martingale Lot Multiplier
 input ulong    InpMagicNumber     = 888123; // Magic Number
 
 input group "=== Global Basket Money Management ==="
-input double   InpMinBalanceUSD   = 100;     // Saldo Minimum (mata uang akun, 0 = Disabled)
 input double   InpBasketSL_USD    = 10000.0; // Target SL Global Basket (mata uang akun, 0 = Disabled)
 input double   InpTargetProfitUSD = 0;    // Target Profit Harian (mata uang akun, 0 = Disabled)
 
@@ -83,7 +82,6 @@ int    BT_GridDistance = 0;
 int    BT_MaxLevels = 0;
 double BT_StartLot = 0.0;
 double BT_LotMultiplier = 0.0;
-double BT_MinBalanceUSD = 0.0;
 double BT_BasketSL_USD = 0.0;
 double BT_TargetProfitUSD = 0.0;
 bool   BT_UseTrailing = false;
@@ -125,9 +123,8 @@ void CheckFillingMode();
 void ClosePositionAsync(ulong ticket);
 bool IsTradingTime();
 bool IsCentAccount();
-double GetMinBalanceInBase();
 bool IsBalanceSufficient();
-bool EnforceMinimumBalanceLock();
+bool EnforceAccountHealthLock();
 string GetStateKeyPrefix();
 void SaveGridState();
 bool LoadGridState();
@@ -285,20 +282,15 @@ bool IsCentAccount()
    return false;
 }
 
-double GetMinBalanceInBase()
-{
-   if(BT_MinBalanceUSD <= 0.0) return 0.0;
-   return BT_MinBalanceUSD;
-}
-
 bool IsBalanceSufficient()
 {
-   if(BT_MinBalanceUSD <= 0.0) return true;
-   double currentBalance = AccountInfoDouble(ACCOUNT_BALANCE);
-   return (currentBalance >= GetMinBalanceInBase());
+   double balance = AccountInfoDouble(ACCOUNT_BALANCE);
+   double equity = AccountInfoDouble(ACCOUNT_EQUITY);
+   return MathIsValidNumber(balance) && MathIsValidNumber(equity) &&
+          balance > 0.0 && equity > 0.0;
 }
 
-bool EnforceMinimumBalanceLock()
+bool EnforceAccountHealthLock()
 {
    if(!IsBalanceSufficient())
    {
@@ -322,7 +314,6 @@ int OnInit()
    BT_MaxLevels = InpMaxLevels;
    BT_StartLot = InpStartLot;
    BT_LotMultiplier = InpLotMultiplier;
-   BT_MinBalanceUSD = InpMinBalanceUSD;
    BT_BasketSL_USD = InpBasketSL_USD;
    BT_TargetProfitUSD = InpTargetProfitUSD;
    BT_UseTrailing = InpUseTrailing;
@@ -389,7 +380,7 @@ int OnInit()
    else
       Print("BreakTrend EA: Tidak ada posisi atau grid tersimpan; grid baru akan dibuat saat tick memenuhi AUTO, jam trading, dan syarat saldo.");
 
-   EnforceMinimumBalanceLock();
+   EnforceAccountHealthLock();
    
    CreateDashboard();
    RefreshDashboardUI();
@@ -678,7 +669,7 @@ void OnTick()
       resetHistoryTime = StructToTime(dtCurrent);
    }
 
-   EnforceMinimumBalanceLock();
+   EnforceAccountHealthLock();
 
    double currentProfitBase = GetTotalPositionsProfitInBase();
    double todayTotalProfitBase = GetTodayClosedProfitInBase() + currentProfitBase;
@@ -1040,7 +1031,6 @@ void CreateDashboard()
    CreateUIButton("BtnIdr", "IDR", 160, 160, 68, 22, clrLime, clrWhite, 12);
    CreateUIButton("BtnCent", "CENT", 80, 160, 68, 22, clrGray, clrWhite, 12);
 
-   CreateUILabel("MinBalance", "Saldo Minimal: 0", 235, 188, clrDodgerBlue, 10, true);
    CreateUILabel("BasketSLSet", "Target SL: 0", 235, 206, clrYellow, 10, true);
    CreateUILabel("MaxFloatDD", "Max Float/DD: 0", 235, 224, clrLightSkyBlue, 11, true);
    CreateUILabel("PendingOrders", "Grid Virtual: 0 | Posisi: 0", 235, 242, clrDodgerBlue, 11, true);
@@ -1057,14 +1047,11 @@ void RefreshDashboardUI()
 {
    if(ObjectFind(0, UIPrefix + "BgPanel") < 0) CreateDashboard();
 
-   EnforceMinimumBalanceLock();
+   EnforceAccountHealthLock();
    UpdateCurrencyButtonsUI();
 
-   string minBalText = "Saldo Minimal: " + (BT_MinBalanceUSD > 0 ? FormatCurrency(GetMinBalanceInBase()) : "DISABLED");
    string slText = "Target SL: " + (BT_BasketSL_USD > 0 ? FormatCurrency(BT_BasketSL_USD) : "DISABLED");
 
-   ObjectSetString(0, UIPrefix + "MinBalance", OBJPROP_TEXT, minBalText);
-   ObjectSetInteger(0, UIPrefix + "MinBalance", OBJPROP_COLOR, clrDodgerBlue);
 
    ObjectSetString(0, UIPrefix + "BasketSLSet", OBJPROP_TEXT, slText);
    ObjectSetInteger(0, UIPrefix + "BasketSLSet", OBJPROP_COLOR, clrYellow);
@@ -1087,7 +1074,7 @@ void RefreshDashboardUI()
    ObjectSetInteger(0, UIPrefix + "Profit", OBJPROP_COLOR, (closedProfBase >= 0 ? clrLime : clrRed));
 
    string statusText = "Status: ACTIVE";
-   if(!IsBalanceSufficient()) statusText = "Status: LOCKED (MIN BALANCE)";
+   if(!IsBalanceSufficient()) statusText = "Status: LOCKED (BALANCE/EQUITY <= 0)";
    else if(!isAutoTradingActive) statusText = "Status: MANUAL / PAUSED";
    else if(targetDailyReached) statusText = "Status: DAILY TARGET REACHED";
 
@@ -1150,8 +1137,7 @@ void OnChartEvent(const int id, const long &lparam, const double &dparam, const 
          if(IsBalanceSufficient()) {
             isAutoTradingActive = true;
          } else {
-            isAutoTradingActive = false;
-            Print("Tombol AUTO dikunci: Saldo akun kurang dari batas minimum (", DoubleToString(BT_MinBalanceUSD, 2), " mata uang akun).");
+            isAutoTradingActive = false;            Print("Tombol AUTO dikunci: saldo/equity akun harus lebih besar dari 0.");
          }
       }
       else if(sparam == UIPrefix + "BtnManual") {
@@ -1209,7 +1195,6 @@ string PilotConfigJson()
       ",\"StartLot\":"+DoubleToString(BT_StartLot,8)+
       ",\"LotMultiplier\":"+DoubleToString(BT_LotMultiplier,8)+
       ",\"MagicNumber\":"+IntegerToString((int)BT_MagicNumber)+
-      ",\"MinimumAutoBalanceUSD\":"+DoubleToString(MathMax(BT_MinBalanceUSD,0.01),2)+
       ",\"BasketSL_USD\":"+DoubleToString(BT_BasketSL_USD,8)+
       ",\"TargetProfitUSD\":"+DoubleToString(BT_TargetProfitUSD,8)+
       ",\"UseTrailing\":"+(BT_UseTrailing?"1":"0")+
@@ -1251,7 +1236,6 @@ bool PilotApplyConfig(const string json)
    double startLot=PilotJsonNumber(json,"StartLot",PilotJsonNumber(json,"LotAwal",BT_StartLot));
    double lotMultiplier=PilotJsonNumber(json,"LotMultiplier",PilotJsonNumber(json,"PenggandaLot",BT_LotMultiplier));
    ulong magic=(ulong)PilotJsonNumber(json,"MagicNumber",BT_MagicNumber);
-   double minBalance=PilotJsonNumber(json,"MinimumAutoBalanceUSD",BT_MinBalanceUSD);
    double basketSL=PilotJsonNumber(json,"BasketSL_USD",PilotJsonNumber(json,"BatasKerugian",BT_BasketSL_USD));
    double target=PilotJsonNumber(json,"TargetProfitUSD",PilotJsonNumber(json,"TargetHarian",BT_TargetProfitUSD));
    bool useTrailing=PilotJsonNumber(json,"UseTrailing",PilotJsonNumber(json,"ModeTrailing",BT_UseTrailing?1:0))>0.5;
@@ -1266,7 +1250,7 @@ bool PilotApplyConfig(const string json)
    int endMinute=(int)PilotJsonNumber(json,"EndMinute",BT_EndMinute);
    if(gridDistance<0||gridDistance>1000000||maxLevels<1||maxLevels>10000||
       startLot<=0||startLot>1000||lotMultiplier<=0||lotMultiplier>100||
-      magic>2147483647||minBalance<0.01||minBalance>1e12||
+      magic>2147483647||
       basketSL<0||basketSL>1e12||target<0||target>1e12||trailingStart<0||trailingStart>1e12||
       trailingStep<0||trailingStep>1e12||rate<0.0001||rate>1e9||currency<0||currency>2||
       startHour<0||startHour>23||startMinute<0||startMinute>59||endHour<0||endHour>23||endMinute<0||endMinute>59)
@@ -1277,14 +1261,14 @@ bool PilotApplyConfig(const string json)
       return false;
    }
    BT_GridDistance=gridDistance; BT_MaxLevels=maxLevels; BT_StartLot=startLot;
-   BT_LotMultiplier=lotMultiplier; BT_MinBalanceUSD=minBalance;
+   BT_LotMultiplier=lotMultiplier;
    BT_BasketSL_USD=basketSL; BT_TargetProfitUSD=target;
    BT_UseTrailing=useTrailing; BT_TrailingStartUSD=trailingStart; BT_TrailingStepUSD=trailingStep;
    BT_USDIDRRate=rate; BT_MagicNumber=magic; BT_UseTimer=useTimer;
    BT_StartHour=startHour; BT_StartMinute=startMinute; BT_EndHour=endHour; BT_EndMinute=endMinute;
    CurrentCurrencyMode=currency; InpUsdToIdr=BT_USDIDRRate;
    trade.SetExpertMagicNumber(BT_MagicNumber);
-   EnforceMinimumBalanceLock(); PilotSaveConfigState(); RefreshDashboardUI(); return true;
+   EnforceAccountHealthLock(); PilotSaveConfigState(); RefreshDashboardUI(); return true;
 }
 bool PilotAck(const string commandId,const string status,const string message)
 {
@@ -1295,7 +1279,7 @@ void PilotSendTelemetry()
 {
    double floating=GetTotalPositionsProfitInBase(); string mode=isAutoTradingActive?"auto":"manual";
    string status="ACTIVE";
-   if(!IsBalanceSufficient()) status="LOCKED (MIN BALANCE)";
+   if(!IsBalanceSufficient()) status="LOCKED (BALANCE/EQUITY <= 0)";
    else if(!isAutoTradingActive) status="MANUAL / PAUSED";
    else if(targetDailyReached) status="DAILY TARGET REACHED";
    string body="{\"accountName\":\""+PilotJsonEscape(AccountInfoString(ACCOUNT_NAME))+"\",\"login\":"+IntegerToString((long)AccountInfoInteger(ACCOUNT_LOGIN))+
@@ -1303,7 +1287,7 @@ void PilotSendTelemetry()
       ",\"equity\":"+DoubleToString(AccountInfoDouble(ACCOUNT_EQUITY),2)+",\"maxDdBuy\":"+DoubleToString(maxDrawdownBase,2)+
       ",\"maxDdSell\":0,\"basketSlSet\":"+DoubleToString(BT_BasketSL_USD,2)+",\"basketSlType\":\"money\",\"dailyTargetSet\":"+DoubleToString(BT_TargetProfitUSD,2)+
       ",\"maxFloatBuy\":0,\"maxFloatSell\":0,\"runningFloat\":"+DoubleToString(floating,2)+",\"openPositions\":"+IntegerToString(GetActivePositionCount())+
-      ",\"eaPanel\":\"trend-by-capik\",\"minimumBalanceSet\":"+DoubleToString(GetMinBalanceInBase(),2)+
+      ",\"eaPanel\":\"trend-by-capik\",
       ",\"basketTpSet\":0,\"basketTpType\":\"disabled\",\"pendingOrders\":"+IntegerToString(GetPendingOrderCount())+
       ",\"eaStatus\":\""+status+"\",\"profit\":"+DoubleToString(GetTodayClosedProfitInBase(),2)+",\"floatingProfit\":"+DoubleToString(floating,2)+
       ",\"running\":"+(isAutoTradingActive?"true":"false")+",\"isCentAccount\":"+(IsCentAccount()?"true":"false")+
@@ -1322,7 +1306,7 @@ void PilotPollCommands()
    if(action=="config"){success=payload!=""&&PilotApplyConfig(payload);result=success?"Konfigurasi remote diterapkan.":"Payload konfigurasi tidak valid.";}
    else if(action=="buy") success=OpenPilotMarketPosition(true,result);
    else if(action=="sell") success=OpenPilotMarketPosition(false,result);
-   else if(action=="auto"){isAutoTradingActive=IsBalanceSufficient();success=isAutoTradingActive;result=success?"Mode Auto aktif.":"Mode Auto ditolak: saldo minimum tidak terpenuhi.";}
+   else if(action=="auto"){isAutoTradingActive=IsBalanceSufficient();success=isAutoTradingActive;result=success?"Mode Auto aktif.":"Mode Auto ditolak: saldo/equity akun harus lebih besar dari 0.";}
    else if(action=="manual"){isAutoTradingActive=false;DeleteAllPendingOrders();result="Mode Manual aktif; grid virtual dihapus.";}
    else if(action=="close_all"){isAutoTradingActive=false;PilotModeSynced=true;CloseAllAndReset(false);result="Semua posisi dan grid ditutup.";}
    else if(action=="close_buy"){isAutoTradingActive=false;PilotModeSynced=true;DeleteAllPendingOrders();ClosePositionsByDirection(POSITION_TYPE_BUY);result="Posisi BUY ditutup dan grid dihapus.";}

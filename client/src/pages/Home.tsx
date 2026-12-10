@@ -70,7 +70,6 @@ type Account = {
   max_dd_buy: number;
   max_dd_sell: number;
   ea_panel: EaPanel | string;
-  minimum_balance_set: number;
   basket_sl_set: number;
   basket_sl_type: "money" | "percent";
   basket_tp_set: number;
@@ -361,29 +360,6 @@ function AccountTelemetry({
           account.is_cent_account
         );
   };
-  const configuredMinimumUsd = finiteNumber(account.minimum_balance_set);
-  const fallbackMinimumUsd = finiteNumber(
-    account.ea_config?.MinimumAutoBalanceUSD
-  );
-  const minimumBalanceBase =
-    configuredMinimumUsd !== null && configuredMinimumUsd > 0
-      ? configuredMinimumUsd
-      : fallbackMinimumUsd !== null
-        ? isTrendByCapik
-          ? fallbackMinimumUsd
-          : fallbackMinimumUsd * (isCentAccount ? 100 : 1)
-        : null;
-  const minimumBalanceDisplay = !account.telemetry_received
-    ? "—"
-    : minimumBalanceBase === null || minimumBalanceBase <= 0
-      ? "DISABLED"
-      : currency(
-          minimumBalanceBase,
-          account.currency,
-          displayMode,
-          account.display_rate,
-          account.is_cent_account
-        );
   const trendBasketSlDisplay = !account.telemetry_received
     ? "—"
     : account.basket_sl_set > 0
@@ -474,10 +450,6 @@ function AccountTelemetry({
     return (
       <>
         <div className="pilot-metrics pilot-panel-metrics pilot-config-telemetry">
-          <div className="metric-minimum-balance">
-            <span>Saldo Minimal</span>
-            <strong>{minimumBalanceDisplay}</strong>
-          </div>
           <div className="metric-sl">
             <span>Target SL</span>
             <strong>{trendBasketSlDisplay}</strong>
@@ -521,10 +493,6 @@ function AccountTelemetry({
   return (
     <>
       <div className="pilot-metrics pilot-panel-metrics pilot-config-telemetry">
-        <div className="metric-minimum-balance">
-          <span>Saldo Minimum</span>
-          <strong>{minimumBalanceDisplay}</strong>
-        </div>
         <div className="metric-sl">
           <span>Basket SL Set</span>
           <strong>{basketSlDisplay}</strong>
@@ -2951,11 +2919,7 @@ ${serializedBody ?? ""}`).byteLength;
                   ([key, label, kind, options]) => (
                     <label
                       key={key}
-                      className={
-                        key === "MinimumAutoBalanceUSD"
-                          ? "pilot-minimum-balance-field"
-                          : undefined
-                      }
+                      className={undefined}
                     >
                       {label}
                       {kind === "select" ? (

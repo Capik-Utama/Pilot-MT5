@@ -45,7 +45,6 @@ input double   InpBasketSL_USD           = 10000;          // Basket SL (USD/USC
 input double   InpTargetProfitUSD        = 0;          // Target Profit Basket (USD/USC, 0 = Disabled)
 
 input group "=== AUTO Safety ==="
-input double   InpMinimumAutoBalanceUSD  = 10.0;           // Minimum AUTO dalam USD (setara 1000 USC)
 
 input group "=== Panel Display Settings ==="
 input ENUM_DISPLAY_CURRENCY InpDisplayCurrency = CURR_IDR; // Default Currency Display
@@ -78,7 +77,6 @@ int            HTTrailingHedging = 2000;
 int            HTTrailingHedgingLock = 250;
 double         HTBasketSL_USD = 10000;
 double         HTTargetProfitUSD = 0;
-double         HTMinimumAutoBalanceUSD = 10.0;
 double         HTUSDIDRRate = 18000;
 double         PilotMaxFloatBuy = 0.0;
 double         PilotMaxFloatSell = 0.0;
@@ -139,7 +137,6 @@ void PilotRememberIntervals();
 bool PilotAutoBalanceAllows(string &reason);
 bool PilotTryEnableAuto(string &reason);
 void PilotEnforceAutoBalance();
-double MinimumAutoBalanceAccountUnits();
 string PilotConfigJson();
 string PilotConfigStateFile();
 void PilotSaveConfigState();
@@ -179,7 +176,6 @@ int OnInit()
    HTTrailingHedgingLock = InpTrailingHedgingLock;
    HTBasketSL_USD = InpBasketSL_USD;
    HTTargetProfitUSD = InpTargetProfitUSD;
-   HTMinimumAutoBalanceUSD = InpMinimumAutoBalanceUSD;
    HTUSDIDRRate = InpUSDIDRRate;
    trade.SetExpertMagicNumber(HTMagicNumber);
    CheckFillingMode();
@@ -200,7 +196,7 @@ int OnInit()
    PilotRestoreConfigState();
    trade.SetExpertMagicNumber(HTMagicNumber);
    PilotModeSynced = !PilotRemoteActive;
-   isAutoTradingActive = false; // Mode remote menunggu server; mode lokal harus lolos guard saldo minimum.
+   isAutoTradingActive = false; // Mode remote menunggu server; mode lokal harus lolos guard kesehatan akun.
    if(!PilotRemoteActive)
    {
       string localAutoReason = "";
@@ -1119,14 +1115,10 @@ bool PilotAutoBalanceAllows(string &reason)
       reason = "AUTO hanya diizinkan untuk akun USD atau USC/IDC yang terdeteksi dengan benar.";
       return false;
    }
-   double minimum = MinimumAutoBalanceAccountUnits();
-   if(!MathIsValidNumber(minimum) || minimum < 0.01 || minimum > 1e12) {
-      reason = "Pengaturan saldo minimum AUTO tidak valid untuk mata uang akun ini.";
-      return false;
-   }
-   if(balance < minimum) {
-      reason = "Saldo " + FormatNumberWithThousands(balance, 2) + " " + currency +
-         " di bawah minimum " + FormatNumberWithThousands(minimum, 2) + " " + currency + ".";
+   double equity = AccountInfoDouble(ACCOUNT_EQUITY);
+   if(!MathIsValidNumber(balance) || !MathIsValidNumber(equity) ||
+      balance <= 0.0 || equity <= 0.0) {
+      reason = "Saldo/equity akun nol atau negatif; AUTO dikunci ke MANUAL.";
       return false;
    }
    reason = "";
@@ -1157,23 +1149,6 @@ void PilotEnforceAutoBalance()
    }
 }
 
-double MinimumAutoBalanceAccountUnits()
-{
-   if(!MathIsValidNumber(HTMinimumAutoBalanceUSD) ||
-      HTMinimumAutoBalanceUSD < 0.01 || HTMinimumAutoBalanceUSD > 1e12)
-      return 0.0;
-
-   string currency = AccountInfoString(ACCOUNT_CURRENCY);
-   StringToUpper(currency);
-   if(currency == "USD")
-      return IsCentAccount() ? 0.0 : HTMinimumAutoBalanceUSD;
-   if(StringFind(currency, "USC") >= 0 || StringFind(currency, "CENT") >= 0)
-      return HTMinimumAutoBalanceUSD * 100.0;
-   if((currency == "IDC" || currency == "IDR") && IsCentAccount() &&
-      MathIsValidNumber(HTUSDIDRRate) && HTUSDIDRRate > 0.0)
-      return HTMinimumAutoBalanceUSD * HTUSDIDRRate * 100.0;
-   return 0.0;
-}
 
 int PilotHttp(const string method, const string route, const string body, string &response)
 {
@@ -1310,7 +1285,6 @@ string PilotConfigJson()
       ",\"TrailingHedgingLock\":" + IntegerToString(HTTrailingHedgingLock) +
       ",\"BasketSL_USD\":" + DoubleToString(HTBasketSL_USD, 8) +
       ",\"TargetProfitUSD\":" + DoubleToString(HTTargetProfitUSD, 8) +
-      ",\"MinimumAutoBalanceUSD\":" + DoubleToString(HTMinimumAutoBalanceUSD, 2) +
       ",\"DisplayCurrency\":" + IntegerToString(CurrentCurrencyMode) +
       ",\"USDIDRRate\":" + DoubleToString(HTUSDIDRRate, 8) + "}";
 }
@@ -1350,7 +1324,6 @@ bool PilotApplyConfig(const string json)
    int trailingHedgeLock = (int)PilotJsonNumber(json, "TrailingHedgingLock", HTTrailingHedgingLock);
    double basketSL = PilotJsonNumber(json, "BasketSL_USD", HTBasketSL_USD);
    double target = PilotJsonNumber(json, "TargetProfitUSD", HTTargetProfitUSD);
-   double minBalance = PilotJsonNumber(json, "MinimumAutoBalanceUSD", HTMinimumAutoBalanceUSD);
    int displayCurrency = (int)PilotJsonNumber(json, "DisplayCurrency", CurrentCurrencyMode);
    double rate = PilotJsonNumber(json, "USDIDRRate", HTUSDIDRRate);
    if(StringLen(comment) < 1 || StringLen(comment) > 64 || magic > 2147483647 ||
@@ -1370,7 +1343,6 @@ bool PilotApplyConfig(const string json)
    HTTrailingAwal = trailingStart; HTTrailingAwalLock = trailingStartLock;
    HTTrailingHedging = trailingHedge; HTTrailingHedgingLock = trailingHedgeLock;
    HTBasketSL_USD = basketSL; HTTargetProfitUSD = target;
-   HTMinimumAutoBalanceUSD = minBalance; CurrentCurrencyMode = displayCurrency;
    HTUSDIDRRate = rate; InpUsdToIdr = rate;
    trade.SetExpertMagicNumber(HTMagicNumber);
    PilotSaveConfigState(); RefreshDashboardUI();
@@ -1495,8 +1467,6 @@ void PilotSendTelemetry()
       ",\"basketSlSet\":" + DoubleToString(HTBasketSL_USD, 2) +
       ",\"basketSlType\":\"money\",\"dailyTargetSet\":" + DoubleToString(HTTargetProfitUSD, 2) +
       ",\"basketTpSet\":" + DoubleToString(HTTargetProfitUSD, 2) +
-      ",\"minimumBalanceSet\":" + DoubleToString(MinimumAutoBalanceAccountUnits(), 2) +
-      ",\"minimumBalanceUsdSet\":" + DoubleToString(HTMinimumAutoBalanceUSD, 2) +
       ",\"maxFloatBuy\":" + DoubleToString(PilotMaxFloatBuy, 2) +
       ",\"maxFloatSell\":" + DoubleToString(PilotMaxFloatSell, 2) +
       ",\"runningFloat\":" + DoubleToString(floating, 2) +

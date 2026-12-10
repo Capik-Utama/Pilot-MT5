@@ -15,7 +15,6 @@ describe("MT5 EA configuration contracts", () => {
       MagicBeli: 2864384,
       MagicJual: 2864385,
       LotAwal: 0.01,
-      MinimumAutoBalanceUSD: 10,
     });
     expect(validateEaConfig("grid-by-capik", config, true)).toBe(true);
     expect(
@@ -38,7 +37,6 @@ describe("MT5 EA configuration contracts", () => {
     const fields = EA_CONFIG_CONTRACTS["trend-by-capik"].fields;
     expect(fields).toEqual(
       expect.arrayContaining([
-        ["MinimumAutoBalanceUSD", "Saldo minimum (mata uang)", "number"],
         ["BasketSL_USD", "Target SL (mata uang)", "number"],
         ["TargetProfitUSD", "Target profit (mata uang)", "number"],
         ["TrailingStartUSD", "Trailing basket (point)", "number"],
@@ -59,7 +57,6 @@ describe("MT5 EA configuration contracts", () => {
       BatasKerugian: 7500,
       TargetHarian: 900,
       ModeTrailing: 1,
-      MinimumAutoBalanceUSD: 120,
       MataUangTampilan: 2,
       KursUSD_IDR: 17000,
     };
@@ -72,7 +69,6 @@ describe("MT5 EA configuration contracts", () => {
       BasketSL_USD: 7500,
       TargetProfitUSD: 900,
       UseTrailing: 1,
-      MinimumAutoBalanceUSD: 120,
     });
     expect(isLegacyTrendConfig(legacy)).toBe(true);
     expect(isLegacyTrendConfig({ ...legacy, JarakTrailingPending: 1 })).toBe(
@@ -80,11 +76,10 @@ describe("MT5 EA configuration contracts", () => {
     );
   });
 
-  it("accepts legacy Fast-Grid telemetry without a minimum-balance key", () => {
-    const { MinimumAutoBalanceUSD: _minimum, ...legacyConfig } =
-      panelConfig("grid-by-capik");
+  it("accepts Fast-Grid telemetry without a minimum-balance key", () => {
+    const legacyConfig = panelConfig("grid-by-capik");
     expect(validateEaConfig("grid-by-capik", legacyConfig, false)).toBe(true);
-    expect(validateEaConfig("grid-by-capik", legacyConfig, true)).toBe(false);
+    expect(validateEaConfig("grid-by-capik", legacyConfig, true)).toBe(true);
   });
 
   it("accepts HedgingTrap text fields and validates the rest as bounded numbers", () => {
@@ -102,13 +97,6 @@ describe("MT5 EA configuration contracts", () => {
     ).toBe(false);
     expect(
       validateEaConfig("hedgingtrap", { ...config, MagicNumber: 1.5 }, true)
-    ).toBe(false);
-    expect(
-      validateEaConfig(
-        "hedgingtrap",
-        { ...config, MinimumAutoBalanceUSD: 0 },
-        true
-      )
     ).toBe(false);
   });
 
