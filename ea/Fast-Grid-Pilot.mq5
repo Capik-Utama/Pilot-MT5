@@ -37,11 +37,11 @@ input int     InputMagicJual   = 2864385;
 
 input group "== Pengaturan Lot & Pengganda =="
 input double    InputLotAwal         = 0.01;
-input double    InputPenggandaLot   = 1.5;
+input double    InputPenggandaLot   = 1.2;
 input double    InputLotMaksimal          = 15;
 input int       InputLangkahLayer       = 5;
-input int       InputJarakGrid        = 1500;
-input int       InputJarakTrailingPending = 500;
+input int       InputJarakGrid        = 500;
+input int       InputJarakTrailingPending = 250;
 
 input group "== Pengaman Perdagangan =="
 input double InputMinimumAutoBalanceUSD = 10.0; // Nilai minimum dalam unit akun, sama seperti Basket SL/Daily Target.
@@ -49,15 +49,15 @@ input double InputMinimumAutoBalanceUSD = 10.0; // Nilai minimum dalam unit akun
 input group "== Penutupan (Stop Loss & Target Harian) =="
 input ENUM_CL_TYPE InputJenisBatasRugi   = CL_NILAI_UANG;
 input double    InputBatasKerugian    = 10000.0;
-input int       InputJedaSetelahSLMenit = 15;
+input int       InputJedaSetelahSLMenit = 5;
 input double    InputTargetHarian = 100000.0;
 input ENUM_AFTER_LOGIC InputSetelahTargetTercapai = SETELAH_STOP_HARI_INI;
 
 input group "== Pengaturan Trailing (POIN) =="
 input ENUM_TS_MODE InputModeTrailing   = MODE_GLOBAL_SEMUA_ARAH;
-input int        InputMulaiTrailingPoin = 1500;
+input int        InputMulaiTrailingPoin = 1250;
 input int        InputKunciProfitPoin    = 1000;
-input int        InputLangkahTrailingPoin  = 500;
+input int        InputLangkahTrailingPoin  = 250;
 
 // Runtime values mirrored from the MT5 inputs and optionally updated from the dashboard.
 ENUM_TRADE_MODE ModePerdagangan = InputModePerdagangan;
@@ -408,9 +408,7 @@ void CreateDashboard() {
    ObjectSetString(0, bgName, OBJPROP_TEXT, "");
    ObjectSetInteger(0, bgName, OBJPROP_BACK, false);
 
-   ObjectDelete(0, UIPrefix + "Header");
-   CreateUIButton("HeaderCentered", "*Martiangle*", 250, 15, 310, 34, clrBlack, clrLime, 22);
-   ObjectSetInteger(0, UIPrefix + "HeaderCentered", OBJPROP_BORDER_COLOR, clrDarkGray);
+   CreateUILabel("Header", "*****Martiagle*****", 240, 16, clrLime, 22, true);
 
    CreateUIButton("BtnManual", "MANUAL", 240, 50, 105, 22, (!isAutoTradingActive ? clrLime : clrGray), clrWhite, 11);
    CreateUIButton("BtnAuto", "AUTO", 115, 50, 105, 22, (isAutoTradingActive ? clrLime : clrGray), clrWhite, 11);
