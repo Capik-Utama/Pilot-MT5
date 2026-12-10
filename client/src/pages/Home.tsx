@@ -113,6 +113,8 @@ function eaCardTitle(account: Account) {
 type CardMetric = Pick<
   Account,
   | "id"
+  | "currency"
+  | "is_cent_account"
   | "display_currency"
   | "display_rate"
   | "max_dd_buy"
@@ -840,6 +842,8 @@ ${serializedBody ?? ""}`).byteLength;
         const pendingOrders = finiteNumber(metric.pending_orders);
         if (
           typeof metric.id !== "string" ||
+          typeof metric.currency !== "string" ||
+          typeof metric.is_cent_account !== "boolean" ||
           typeof metric.telemetry_received !== "boolean" ||
           runningFloat === null ||
           profit === null ||
@@ -854,6 +858,8 @@ ${serializedBody ?? ""}`).byteLength;
           continue;
         metrics.set(metric.id, {
           id: metric.id,
+          currency: metric.currency,
+          is_cent_account: metric.is_cent_account,
           display_currency: metric.display_currency as DisplayCurrency,
           display_rate: metric.display_rate,
           max_dd_buy: maxDdBuy,
@@ -872,6 +878,8 @@ ${serializedBody ?? ""}`).byteLength;
           const metric = metrics.get(account.id);
           if (!metric) return account;
           if (
+            account.currency === metric.currency &&
+            account.is_cent_account === metric.is_cent_account &&
             account.display_currency === metric.display_currency &&
             account.display_rate === metric.display_rate &&
             account.max_dd_buy === metric.max_dd_buy &&
@@ -887,6 +895,8 @@ ${serializedBody ?? ""}`).byteLength;
           changed = true;
           return {
             ...account,
+            currency: metric.currency,
+            is_cent_account: metric.is_cent_account,
             display_currency: metric.display_currency,
             display_rate: metric.display_rate,
             max_dd_buy: metric.max_dd_buy,

@@ -706,6 +706,8 @@ export function registerMt5ApiRoutes(app: Express) {
         const metrics = await db
           .select({
             id: mt5Accounts.id,
+            currency: mt5Accounts.currency,
+            isCentAccount: mt5Accounts.isCentAccount,
             displayCurrency: mt5Accounts.displayCurrency,
             displayRate: mt5Accounts.displayRate,
             maxDdBuy: mt5Accounts.maxDdBuy,
@@ -724,6 +726,8 @@ export function registerMt5ApiRoutes(app: Express) {
         return json(res, 200, {
           metrics: metrics.map(metric => ({
             id: metric.id,
+            currency: metric.currency,
+            is_cent_account: metric.isCentAccount,
             display_currency: metric.displayCurrency,
             display_rate: metric.displayRate,
             max_dd_buy: metric.maxDdBuy,
