@@ -11,10 +11,11 @@ import {
   ClipboardList,
   Copy,
   Cpu,
+  KeyRound,
+  List,
   LogOut,
   Menu,
   Pencil,
-  Plus,
   Radio,
   RefreshCw,
   Search,
@@ -138,7 +139,15 @@ type CardMetric = Pick<
   | "telemetry_received"
 >;
 
-type ConnectionToken = { label: string; token: string };
+type ConnectionToken = { label: string; token: string; token_hint: string };
+type TokenListItem = {
+  id: string;
+  label: string;
+  token_hint: string;
+  used: boolean;
+  online: boolean;
+  created_at: string;
+};
 type AccessRole = "owner" | "read_only" | "staff";
 type ManagedUser = {
   user_id: string;
@@ -536,18 +545,6 @@ export default function Home() {
   const [accessLoading, setAccessLoading] = useState(true);
   const [accessMessage, setAccessMessage] = useState("");
   const accessCheckUserRef = useRef<string | null | undefined>(undefined);
-  const [refreshSeconds, setRefreshSeconds] = useState(() => {
-    const stored = Number(localStorage.getItem("pilot-refresh-seconds"));
-    return Number.isInteger(stored) && stored >= 1 && stored <= 60 ? stored : 5;
-  });
-  const [refreshDraftSeconds, setRefreshDraftSeconds] = useState<number | "">(
-    () => {
-      const stored = Number(localStorage.getItem("pilot-refresh-seconds"));
-      return Number.isInteger(stored) && stored >= 1 && stored <= 60
-        ? stored
-        : 5;
-    }
-  );
   const [accounts, setAccounts] = useState<Account[]>([]);
   const [accountOrderIds, setAccountOrderIds] = useState<string[]>([]);
   const [draggingAccountId, setDraggingAccountId] = useState<string | null>(
@@ -568,9 +565,12 @@ export default function Home() {
     uploadedBytesPerSecond: 0,
     downloadedBytesPerSecond: 0,
   });
-  const [accountName, setAccountName] = useState("");
-  const [showAdd, setShowAdd] = useState(false);
-  const [tokenModal, setTokenModal] = useState<ConnectionToken | null>(null);
+  const [showTokenGenerate, setShowTokenGenerate] = useState(false);
+  const [tokenCount, setTokenCount] = useState(1);
+  const [tokenModal, setTokenModal] = useState<ConnectionToken[] | null>(null);
+  const [showTokenList, setShowTokenList] = useState(false);
+  const [tokenList, setTokenList] = useState<TokenListItem[]>([]);
+  const [loadingTokens, setLoadingTokens] = useState(false);
   const [copied, setCopied] = useState(false);
   const [busyAction, setBusyAction] = useState<string | null>(null);
   const [busyAccountIds, setBusyAccountIds] = useState<Set<string>>(
@@ -694,24 +694,6 @@ export default function Home() {
     const timer = window.setInterval(updateRates, 1_000);
     return () => window.clearInterval(timer);
   }, []);
-
-  const saveRefreshSettings = () => {
-    if (refreshDraftSeconds === "") {
-      toast.error("Isi delay refresh atau gunakan nilai sebelumnya.");
-      return;
-    }
-    const value = Math.max(
-      1,
-      Math.min(
-        60,
-        Number.isInteger(refreshDraftSeconds) ? refreshDraftSeconds : 5
-      )
-    );
-    setRefreshDraftSeconds(value);
-    setRefreshSeconds(value);
-    localStorage.setItem("pilot-refresh-seconds", String(value));
-    toast.success(`Refresh detail disimpan: ${value} detik.`);
-  };
 
   const callApi = useCallback(
     async (
@@ -889,10 +871,7 @@ ${serializedBody ?? ""}`).byteLength;
         )
       )
     : CARD_METRICS_REFRESH_MS;
-  const accountRefreshIntervalMs =
-    accounts.length === 0 || !hasTelemetryCards
-      ? EMPTY_CARDS_REFRESH_MS
-      : refreshSeconds * 1_000;
+  const accountRefreshIntervalMs = EMPTY_CARDS_REFRESH_MS;
 
   useEffect(() => {
     if (!user || !accessRole) {
@@ -1433,22 +1412,38 @@ ${serializedBody ?? ""}`).byteLength;
     });
   };
 
-  const createAccount = async (event: FormEvent<HTMLFormElement>) => {
+  const loadTokens = useCallback(async () => {
+    if (!user || !canWrite) return;
+    setLoadingTokens(true);
+    try {
+      const result = await callApi("/dashboard/tokens");
+      setTokenList(result.tokens ?? []);
+    } catch (error) {
+      toast.error(
+        error instanceof Error ? error.message : "Daftar token gagal dimuat."
+      );
+    } finally {
+      setLoadingTokens(false);
+    }
+  }, [callApi, canWrite, user]);
+
+  const generateTokens = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     setBusyAction("create");
     try {
       if (!canWrite)
-        throw new Error("Akun read-only tidak dapat membuat koneksi EA.");
-      const result = await callApi("/dashboard/accounts", "POST", {
-        label: accountName.trim(),
+        throw new Error("Akun ini tidak dapat membuat token EA.");
+      const result = await callApi("/dashboard/tokens", "POST", {
+        count: tokenCount,
       });
-      setShowAdd(false);
-      setAccountName("");
-      setTokenModal({ label: result.account.label, token: result.token });
+      setShowTokenGenerate(false);
+      setTokenModal(result.tokens ?? []);
+      setTokenCount(1);
+      await loadTokens();
       await loadAccounts();
     } catch (error) {
       toast.error(
-        error instanceof Error ? error.message : "Akun koneksi gagal dibuat."
+        error instanceof Error ? error.message : "Token gagal dibuat."
       );
     } finally {
       setBusyAction(null);
@@ -1679,9 +1674,11 @@ ${serializedBody ?? ""}`).byteLength;
   };
 
   const copyToken = async () => {
-    if (!tokenModal) return;
+    if (!tokenModal?.length) return;
     try {
-      await navigator.clipboard.writeText(tokenModal.token);
+      await navigator.clipboard.writeText(
+        tokenModal.map(item => `${item.label}: ${item.token}`).join("\n")
+      );
       setCopied(true);
       toast.success("Token disalin.");
     } catch {
@@ -1971,14 +1968,27 @@ ${serializedBody ?? ""}`).byteLength;
             <button
               className="pilot-add-button pilot-sidebar-add"
               onClick={() => {
-                setShowAdd(true);
+                setShowTokenGenerate(true);
                 setSidebarOpen(false);
               }}
             >
-              <Plus size={15} /> Tambah EA
+              <KeyRound size={15} /> Generate Token
             </button>
           )}
         </div>
+        {canWrite && (
+          <button
+            type="button"
+            className="pilot-add-button pilot-sidebar-add"
+            onClick={() => {
+              setShowTokenList(true);
+              setSidebarOpen(false);
+              void loadTokens();
+            }}
+          >
+            <List size={15} /> List Token
+          </button>
+        )}
         <button
           type="button"
           className="pilot-add-button pilot-sidebar-add"
@@ -1992,41 +2002,6 @@ ${serializedBody ?? ""}`).byteLength;
         {accessRole !== "staff" && (
           <div className="pilot-sidebar-section pilot-settings-section">
             <span className="pilot-kicker">PREFERENSI</span>
-            <label className="pilot-sidebar-setting">
-              <span>Refresh detail (detik)</span>
-              <input
-                type="number"
-                min={1}
-                max={60}
-                step={1}
-                value={refreshDraftSeconds}
-                onChange={event => {
-                  if (event.target.value === "") {
-                    setRefreshDraftSeconds("");
-                    return;
-                  }
-                  const value = Number(event.target.value);
-                  if (Number.isInteger(value) && value >= 1 && value <= 60)
-                    setRefreshDraftSeconds(value);
-                }}
-                onBlur={() =>
-                  setRefreshDraftSeconds(value =>
-                    value === "" ? "" : Math.max(1, Math.min(60, value))
-                  )
-                }
-              />
-            </label>
-            <button
-              type="button"
-              className="pilot-add-button pilot-sidebar-add"
-              onClick={saveRefreshSettings}
-            >
-              Simpan
-            </button>
-            <p className="pilot-sidebar-hint">
-              Kartu kosong: 5 detik. EA mengirim telemetry dan Running &amp;
-              Profit diperbarui dengan target 500 ms.
-            </p>
             <label className="pilot-sidebar-setting">
               <span>Tema</span>
               <select
@@ -2372,65 +2347,41 @@ ${serializedBody ?? ""}`).byteLength;
         )}
       </section>
 
-      {showAdd && (
+      {showTokenGenerate && (
         <div
           className="pilot-modal-backdrop"
           onMouseDown={event => {
-            if (event.target === event.currentTarget) setShowAdd(false);
+            if (event.target === event.currentTarget) setShowTokenGenerate(false);
           }}
         >
-          <section
-            className="pilot-modal"
-            role="dialog"
-            aria-modal="true"
-            aria-labelledby="pilot-create-title"
-          >
-            <button
-              className="pilot-modal-x"
-              aria-label="Tutup"
-              onClick={() => setShowAdd(false)}
-            >
+          <section className="pilot-modal" role="dialog" aria-modal="true" aria-labelledby="pilot-generate-title">
+            <button className="pilot-modal-x" aria-label="Tutup" onClick={() => setShowTokenGenerate(false)}>
               <X size={18} />
             </button>
-            <div className="pilot-kicker">KONEKSI BARU</div>
-            <h2 id="pilot-create-title">Buat token EA</h2>
-            <p>
-              Nama ini membantu membedakan akun di dashboard. Token hanya
-              ditampilkan sekali; jangan bagikan token EA.
-            </p>
-            <form onSubmit={createAccount}>
+            <div className="pilot-kicker">TOKEN EA</div>
+            <h2 id="pilot-generate-title">Generate Token</h2>
+            <p>Masukkan jumlah token yang ingin dibuat. Token hanya ditampilkan sekali setelah dibuat, jadi simpan sebelum menutup dialog.</p>
+            <form onSubmit={generateTokens}>
               <label>
-                Label koneksi
+                Jumlah token
                 <input
+                  type="number"
+                  min={1}
+                  max={10}
+                  step={1}
                   required
-                  maxLength={80}
-                  value={accountName}
-                  onChange={event => setAccountName(event.target.value)}
-                  placeholder="Contoh: Fast-Grid MT5 01"
+                  value={tokenCount}
+                  onChange={event => setTokenCount(Math.max(1, Math.min(10, Number(event.target.value) || 1)))}
                 />
               </label>
               <div className="pilot-info compact">
                 <ShieldCheck size={14} />
-                <span>
-                  EA baru dimulai dalam mode MANUAL. AUTO hanya aktif setelah
-                  perintah eksplisit dari dashboard. Jangan hubungkan akun live
-                  sebelum memeriksa URL, token, konfigurasi risiko, dan akun
-                  MT5.
-                </span>
+                <span>Setiap token berstatus READY sampai digunakan oleh EA. Setelah EA terhubung, token muncul sebagai USED atau ONLINE di List Token.</span>
               </div>
               <div className="pilot-modal-actions">
-                <button
-                  type="button"
-                  className="pilot-cancel"
-                  onClick={() => setShowAdd(false)}
-                >
-                  Batal
-                </button>
-                <button
-                  className="pilot-add-button"
-                  disabled={busyAction === "create"}
-                >
-                  {busyAction === "create" ? "Membuat…" : "Buat token"}
+                <button type="button" className="pilot-cancel" onClick={() => setShowTokenGenerate(false)}>Batal</button>
+                <button className="pilot-add-button" disabled={busyAction === "create"}>
+                  {busyAction === "create" ? "Generating…" : "Generate Token"}
                 </button>
               </div>
             </form>
@@ -2438,58 +2389,62 @@ ${serializedBody ?? ""}`).byteLength;
         </div>
       )}
 
-      {tokenModal && (
+      {tokenModal?.length ? (
         <div className="pilot-modal-backdrop">
-          <section
-            className="pilot-modal"
-            role="dialog"
-            aria-modal="true"
-            aria-labelledby="pilot-token-title"
-          >
-            <div className="pilot-success">
-              <Check size={19} />
-            </div>
-            <div className="pilot-kicker">KONEKSI DIBUAT</div>
-            <h2 id="pilot-token-title">Masukkan token ini ke EA</h2>
-            <p>
-              Token untuk <b>{tokenModal.label}</b> hanya ditampilkan sekali.
-              Simpan sebelum menutup dialog. Koneksi baru dimulai MANUAL.
-              Sebelum menghubungkan EA, pastikan akun MT5, konfigurasi risiko,
-              dan mode trading benar.
-            </p>
-            <div className="pilot-token-box">
-              <code>{tokenModal.token}</code>
-              <button aria-label="Salin token" onClick={() => void copyToken()}>
-                {copied ? <Check size={16} /> : <Copy size={16} />}
-              </button>
+          <section className="pilot-modal" role="dialog" aria-modal="true" aria-labelledby="pilot-token-title">
+            <div className="pilot-success"><Check size={19} /></div>
+            <div className="pilot-kicker">TOKEN BERHASIL DIBUAT</div>
+            <h2 id="pilot-token-title">Token EA Anda</h2>
+            <p>Salin token berikut dan masukkan ke EA yang sesuai. Token hanya ditampilkan sekali.</p>
+            <div className="pilot-token-list">
+              {tokenModal.map(item => (
+                <div className="pilot-token-box" key={item.token}>
+                  <span>{item.label}</span>
+                  <code>{item.token}</code>
+                </div>
+              ))}
             </div>
             <div className="pilot-setup">
-              <strong>Pengaturan Fast-Grid</strong>
+              <strong>Pengaturan koneksi EA</strong>
               <span>PilotApiBaseUrl =</span>
-              <code>
-                {typeof window !== "undefined"
-                  ? apiUrl("/api/mt5")
-                  : "/api/mt5"}
-              </code>
-              <span>EAConnectionToken = token di atas</span>
-              <span>
-                MetaTrader → Tools → Options → Expert Advisors → izinkan
-                WebRequest untuk:
-              </span>
-              <code>
-                {typeof window !== "undefined" ? API_ORIGIN : "HTTPS API URL"}
-              </code>
+              <code>{typeof window !== "undefined" ? apiUrl("/api/mt5") : "/api/mt5"}</code>
+              <span>EAConnectionToken = token yang dipilih</span>
+              <span>MetaTrader → Tools → Options → Expert Advisors → izinkan WebRequest untuk:</span>
+              <code>{typeof window !== "undefined" ? API_ORIGIN : "HTTPS API URL"}</code>
             </div>
             <div className="pilot-modal-actions">
-              <button className="pilot-cancel" onClick={() => void copyToken()}>
-                {copied ? "Token disalin" : "Salin token"}
-              </button>
-              <button
-                className="pilot-add-button"
-                onClick={() => setTokenModal(null)}
-              >
-                Saya sudah simpan
-              </button>
+              <button className="pilot-cancel" onClick={() => void copyToken()}>{copied ? "Token disalin" : "Salin semua token"}</button>
+              <button className="pilot-add-button" onClick={() => { setTokenModal(null); setCopied(false); }}>Saya sudah simpan</button>
+            </div>
+          </section>
+        </div>
+      ) : null}
+
+      {showTokenList && (
+        <div className="pilot-modal-backdrop" onMouseDown={event => { if (event.target === event.currentTarget) setShowTokenList(false); }}>
+          <section className="pilot-modal" role="dialog" aria-modal="true" aria-labelledby="pilot-token-list-title">
+            <button className="pilot-modal-x" aria-label="Tutup list token" onClick={() => setShowTokenList(false)}><X size={18} /></button>
+            <div className="pilot-kicker">INVENTARIS KONEKSI</div>
+            <h2 id="pilot-token-list-title">List Token</h2>
+            <p>Token siap pakai dan token yang sudah terhubung ke EA.</p>
+            {loadingTokens ? (
+              <div className="pilot-sidebar-hint">Memuat token…</div>
+            ) : tokenList.length ? (
+              <div className="pilot-token-inventory">
+                {tokenList.map(item => (
+                  <div className="pilot-token-inventory-row" key={item.id}>
+                    <span className={`pilot-token-status-dot ${item.used ? "used" : "ready"}`} aria-label={item.used ? "Token terpakai" : "Token ready"} />
+                    <div><strong>{item.label}</strong><small>•••• {item.token_hint}</small></div>
+                    <b className={item.used ? "is-token-used" : "is-token-ready"}>{item.used ? (item.online ? "ONLINE" : "USED") : "READY"}</b>
+                  </div>
+                ))}
+              </div>
+            ) : (
+              <div className="pilot-sidebar-hint">Belum ada token.</div>
+            )}
+            <div className="pilot-modal-actions">
+              <button className="pilot-add-button" onClick={() => void loadTokens()}><RefreshCw size={14} className={loadingTokens ? "pilot-spin" : ""} /> Refresh list</button>
+              <button className="pilot-cancel" onClick={() => setShowTokenList(false)}>Tutup</button>
             </div>
           </section>
         </div>

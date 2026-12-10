@@ -369,6 +369,62 @@ async function handleDashboard(req: Request, path: string) {
     return respond(200, { ok: true, label: account.label, message: "EA dihapus dari Pilot. EA di terminal MT5 tidak dihentikan." });
   }
 
+  if (path === "/dashboard/tokens" && req.method === "GET") {
+    if (access.access_role !== "owner" || access.owner_id !== user.id) return respond(403, { error: "Hanya owner yang dapat melihat token." });
+    const { data, error } = await admin.from("mt5_accounts")
+      .select("id,label,token_hint,telemetry_received,last_seen_at,created_at")
+      .eq("owner_id", user.id).order("created_at", { ascending: false }).limit(25);
+    if (error) return respond(500, { error: "Daftar token gagal dibaca." });
+    const now = Date.now();
+    return respond(200, { tokens: (data ?? []).map((row) => ({
+      id: row.id,
+      label: row.label,
+      token_hint: row.token_hint,
+      used: Boolean(row.telemetry_received || row.last_seen_at),
+      online: Boolean(row.last_seen_at && now - Date.parse(row.last_seen_at) <= ONLINE_WINDOW_MS),
+      created_at: row.created_at,
+    })) });
+  }
+
+  if (path === "/dashboard/tokens" && req.method === "POST") {
+    if (access.access_role !== "owner" || access.owner_id !== user.id) return respond(403, { error: "Hanya owner yang dapat membuat token." });
+    const body = await jsonBody(req);
+    const count = body?.count;
+    if (typeof count !== "number" || !Number.isInteger(count) || count < 1 || count > 10) {
+      return respond(400, { error: "Jumlah token harus antara 1 dan 10." });
+    }
+    const { count: existingCount, error: countError } = await admin.from("mt5_accounts")
+      .select("id", { count: "exact", head: true }).eq("owner_id", user.id);
+    if (countError) return respond(500, { error: "Jumlah token belum dapat diperiksa." });
+    const available = 10 - (existingCount ?? 0);
+    if (count > available) return respond(429, { error: `Maksimal ${available} token lagi dapat dibuat.` });
+    const generated = Array.from({ length: count }, () => {
+      const token = randomToken();
+      return {
+        id: crypto.randomUUID(),
+        owner_id: user.id,
+        label: `Token-${token.slice(-8)}`,
+        token_hash: "",
+        token_hint: token.slice(-8),
+        ea_mode: "manual",
+        running: false,
+        token,
+      };
+    });
+    for (const item of generated) item.token_hash = await sha256(item.token);
+    const { error: insertError } = await admin.from("mt5_accounts").insert(generated.map(({ token, ...row }) => row));
+    if (insertError) return respond(500, { error: "Token gagal dibuat." });
+    return respond(201, { tokens: generated.map((item) => ({
+      id: item.id,
+      label: item.label,
+      token_hint: item.token_hint,
+      token: item.token,
+      used: false,
+      online: false,
+      created_at: new Date().toISOString(),
+    })) });
+  }
+
   if (path === "/dashboard/accounts" && req.method === "GET") {
     let allowedAccountIds: string[] | null = null;
     if (access.access_role === "staff") {
@@ -380,7 +436,7 @@ async function handleDashboard(req: Request, path: string) {
     }
     const accountColumns = "id,label,broker_account_name,mt5_login,server_name,currency,token_hint,is_cent_account,display_currency,display_rate,telemetry_received,balance,equity,max_dd_buy,max_dd_sell,ea_panel,minimum_balance_set,basket_sl_set,basket_sl_type,basket_tp_set,daily_target_set,max_float_buy,max_float_sell,running_float,open_positions,pending_orders,ea_status,running,ea_mode,profit,floating_profit,latency_ms,last_seen_at,poll_interval_ms,created_at";
     let accountQuery = admin.from("mt5_accounts").select(access.access_role === "owner" ? `${accountColumns},ea_config` : accountColumns)
-      .eq("owner_id", access.owner_id).order("created_at", { ascending: true }).limit(25);
+      .eq("owner_id", access.owner_id).or("telemetry_received.eq.true,last_seen_at.not.is.null").order("created_at", { ascending: true }).limit(25);
     if (allowedAccountIds) accountQuery = accountQuery.in("id", allowedAccountIds);
     const { data: accounts, error } = await accountQuery;
     if (error) return respond(500, { error: "Data akun gagal dibaca." });

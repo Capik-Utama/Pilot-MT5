@@ -5443,3 +5443,69 @@ p {
 .pilot-dashboard[data-theme="blue-white"] .pilot-panel-metrics .metric-minimum-balance strong {
   color: #1d4ed8;
 }
+
+.pilot-token-list {
+  display: grid;
+  gap: 8px;
+  max-height: 240px;
+  overflow-y: auto;
+}
+.pilot-token-box {
+  display: grid;
+  gap: 4px;
+}
+.pilot-token-box > span {
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+}
+.pilot-token-inventory {
+  display: grid;
+  gap: 6px;
+  max-height: 320px;
+  overflow-y: auto;
+}
+.pilot-token-inventory-row {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 9px;
+  padding: 9px 10px;
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  background: rgba(10, 17, 29, 0.38);
+}
+.pilot-token-inventory-row > div {
+  display: grid;
+  min-width: 0;
+  gap: 2px;
+}
+.pilot-token-inventory-row strong,
+.pilot-token-inventory-row small {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.pilot-token-inventory-row small {
+  color: var(--muted);
+  font-family: "IBM Plex Mono", ui-monospace, monospace;
+  font-size: 11px;
+}
+.pilot-token-inventory-row b {
+  font-size: 10px;
+  letter-spacing: 0.06em;
+}
+.is-token-used { color: #52dfac; }
+.is-token-ready { color: #eab96a; }
+.pilot-token-status-dot {
+  width: 9px;
+  height: 9px;
+  border-radius: 999px;
+  box-shadow: 0 0 0 3px rgba(158, 175, 195, 0.08);
+}
+.pilot-token-status-dot.used {
+  background: #52dfac;
+  box-shadow: 0 0 0 3px rgba(82, 223, 172, 0.14), 0 0 10px rgba(82, 223, 172, 0.5);
+}
+.pilot-token-status-dot.ready { background: #eab96a; }

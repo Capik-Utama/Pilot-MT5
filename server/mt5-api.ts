@@ -1,6 +1,16 @@
 import type { Express, Request, Response } from "express";
 import { createHash, randomBytes, randomUUID } from "node:crypto";
-import { and, desc, eq, gt, inArray, lte, sql } from "drizzle-orm";
+import {
+  and,
+  desc,
+  eq,
+  gt,
+  inArray,
+  isNotNull,
+  lte,
+  or,
+  sql,
+} from "drizzle-orm";
 import { getDb, upsertUserProfile } from "./db";
 import { getSupabaseAdminClient } from "./_core/supabase";
 import { isValidPassword } from "./_core/password";
@@ -800,6 +810,85 @@ export function registerMt5ApiRoutes(app: Express) {
           })),
         });
       }
+      if (path === "/dashboard/tokens" && req.method === "GET") {
+        if (!requireOwner()) return fail(res, 403, "Only the owner can view tokens.");
+        const rows = await db
+          .select({
+            id: mt5Accounts.id,
+            label: mt5Accounts.label,
+            tokenHint: mt5Accounts.tokenHint,
+            telemetryReceived: mt5Accounts.telemetryReceived,
+            lastSeenAt: mt5Accounts.lastSeenAt,
+            createdAt: mt5Accounts.createdAt,
+          })
+          .from(mt5Accounts)
+          .where(eq(mt5Accounts.ownerId, user.id))
+          .orderBy(desc(mt5Accounts.createdAt));
+        const now = Date.now();
+        return json(res, 200, {
+          tokens: rows.map(row => ({
+            id: row.id,
+            label: row.label,
+            token_hint: row.tokenHint,
+            used: row.telemetryReceived || row.lastSeenAt !== null,
+            online:
+              row.lastSeenAt !== null &&
+              now - (date(row.lastSeenAt)?.getTime() || 0) <= ONLINE_WINDOW_MS,
+            created_at: row.createdAt,
+          })),
+        });
+      }
+      if (path === "/dashboard/tokens" && req.method === "POST") {
+        if (!requireOwner()) return fail(res, 403, "Only the owner can generate tokens.");
+        const requestedCount = body(req)?.count;
+        if (
+          typeof requestedCount !== "number" ||
+          !Number.isInteger(requestedCount) ||
+          requestedCount < 1 ||
+          requestedCount > 10
+        )
+          return fail(res, 400, "Jumlah token harus antara 1 dan 10.");
+        const existing = await db
+          .select({ n: sql<number>`count(*)` })
+          .from(mt5Accounts)
+          .where(eq(mt5Accounts.ownerId, user.id));
+        const available = 10 - Number(existing[0]?.n || 0);
+        if (requestedCount > available)
+          return fail(res, 429, `Maksimal ${available} token lagi dapat dibuat.`);
+        const now = new Date();
+        const generated = Array.from({ length: requestedCount }, () => {
+          const token = randomBytes(32).toString("base64url");
+          const id = randomUUID();
+          return {
+            id,
+            token,
+            row: {
+              id,
+              ownerId: user.id,
+              label: `Token-${token.slice(-8)}`,
+              tokenHash: hash(token),
+              tokenHint: token.slice(-8),
+              eaMode: "manual" as const,
+              running: false,
+              intervalsConfigured: false,
+              createdAt: now,
+              updatedAt: now,
+            },
+          };
+        });
+        await db.insert(mt5Accounts).values(generated.map(item => item.row));
+        return json(res, 201, {
+          tokens: generated.map(item => ({
+            id: item.id,
+            label: item.row.label,
+            token_hint: item.row.tokenHint,
+            token: item.token,
+            used: false,
+            online: false,
+            created_at: now,
+          })),
+        });
+      }
       if (path === "/dashboard/accounts" && req.method === "GET") {
         let allowed: string[] | null = null;
         if (access.accessRole === "staff") {
@@ -816,12 +905,19 @@ export function registerMt5ApiRoutes(app: Express) {
           allowed = a.map(x => x.accountId);
           if (!allowed.length) return json(res, 200, { accounts: [] });
         }
-        const accountFilter = allowed
+        const accessFilter = allowed
           ? and(
               eq(mt5Accounts.ownerId, owner),
               inArray(mt5Accounts.id, allowed)
             )
           : eq(mt5Accounts.ownerId, owner);
+        const accountFilter = and(
+          accessFilter,
+          or(
+            eq(mt5Accounts.telemetryReceived, true),
+            isNotNull(mt5Accounts.lastSeenAt)
+          )
+        );
         const accountFields = {
           id: mt5Accounts.id,
           label: mt5Accounts.label,
