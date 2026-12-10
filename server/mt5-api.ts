@@ -811,6 +811,8 @@ export function registerMt5ApiRoutes(app: Express) {
         });
       }
       if (path === "/dashboard/tokens" && req.method === "GET") {
+        res.setHeader("Cache-Control", "no-store, private, max-age=0");
+        res.setHeader("Pragma", "no-cache");
         if (!requireOwner()) return fail(res, 403, "Only the owner can view tokens.");
         const rows = await db
           .select({
@@ -839,6 +841,7 @@ export function registerMt5ApiRoutes(app: Express) {
         });
       }
       if (path === "/dashboard/tokens" && req.method === "POST") {
+        res.setHeader("Cache-Control", "no-store, private, max-age=0");
         if (!requireOwner()) return fail(res, 403, "Only the owner can generate tokens.");
         const requestedCount = body(req)?.count;
         if (

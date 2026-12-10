@@ -139,7 +139,15 @@ type CardMetric = Pick<
   | "telemetry_received"
 >;
 
-type ConnectionToken = { label: string; token: string; token_hint: string };
+type ConnectionToken = {
+  id: string;
+  label: string;
+  token: string;
+  token_hint: string;
+  used: boolean;
+  online: boolean;
+  created_at: string;
+};
 type TokenListItem = {
   id: string;
   label: string;
@@ -571,6 +579,7 @@ export default function Home() {
   const [showTokenList, setShowTokenList] = useState(false);
   const [tokenList, setTokenList] = useState<TokenListItem[]>([]);
   const [loadingTokens, setLoadingTokens] = useState(false);
+  const tokenListRequestId = useRef(0);
   const [copied, setCopied] = useState(false);
   const [busyAction, setBusyAction] = useState<string | null>(null);
   const [busyAccountIds, setBusyAccountIds] = useState<Set<string>>(
@@ -726,6 +735,7 @@ ${serializedBody ?? ""}`).byteLength;
         const response = await fetch(routeUrl, {
           method,
           headers,
+          ...(path === "/dashboard/tokens" ? { cache: "no-store" as const } : {}),
           ...(serializedBody === undefined ? {} : { body: serializedBody }),
           ...(controller ? { signal: controller.signal } : {}),
         });
@@ -1413,17 +1423,25 @@ ${serializedBody ?? ""}`).byteLength;
   };
 
   const loadTokens = useCallback(async () => {
-    if (!user || !canWrite) return;
+    if (!user || !canWrite) return null;
+    const requestId = ++tokenListRequestId.current;
     setLoadingTokens(true);
     try {
       const result = await callApi("/dashboard/tokens");
-      setTokenList(result.tokens ?? []);
+      if (requestId !== tokenListRequestId.current) return null;
+      if (!Array.isArray(result?.tokens))
+        throw new Error("Respons daftar token dari server tidak valid.");
+      const tokens = result.tokens as TokenListItem[];
+      setTokenList(tokens);
+      return tokens;
     } catch (error) {
+      if (requestId !== tokenListRequestId.current) return null;
       toast.error(
         error instanceof Error ? error.message : "Daftar token gagal dimuat."
       );
+      return null;
     } finally {
-      setLoadingTokens(false);
+      if (requestId === tokenListRequestId.current) setLoadingTokens(false);
     }
   }, [callApi, canWrite, user]);
 
@@ -1436,10 +1454,26 @@ ${serializedBody ?? ""}`).byteLength;
       const result = await callApi("/dashboard/tokens", "POST", {
         count: tokenCount,
       });
+      if (!Array.isArray(result?.tokens) || result.tokens.length !== tokenCount)
+        throw new Error("Server tidak mengembalikan token yang diminta.");
+      const newTokenIds = new Set<string>(result.tokens.map((item: ConnectionToken) => item.id));
+      setTokenList(current => [
+        ...result.tokens.filter(
+          (item: ConnectionToken) => !current.some(existing => existing.id === item.id)
+        ),
+        ...current,
+      ]);
       setShowTokenGenerate(false);
       setTokenModal(result.tokens ?? []);
       setTokenCount(1);
-      await loadTokens();
+      const refreshed = await loadTokens();
+      if (
+        !refreshed ||
+        [...newTokenIds].some(
+          id => !refreshed.some(item => item.id === id)
+        )
+      )
+        throw new Error("Token dibuat, tetapi belum muncul di daftar server. Coba Refresh list.");
       await loadAccounts();
     } catch (error) {
       toast.error(
