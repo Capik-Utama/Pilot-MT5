@@ -3765,18 +3765,30 @@ p {
   min-width: 0;
   transition:
     opacity 140ms ease,
-    transform 140ms ease,
     filter 140ms ease;
 }
-.pilot-account-shell.is-dragging {
+.pilot-account-shell.is-dragging:not(.pilot-card-drag-ghost) {
   z-index: 2;
-  opacity: 0.68;
-  transform: scale(0.97);
-  filter: saturate(0.7);
+  opacity: 0;
+  filter: none;
+}
+.pilot-account-shell.is-drag-placeholder {
+  visibility: hidden;
+  pointer-events: none;
+}
+.pilot-card-drag-ghost {
+  position: fixed !important;
+  z-index: 9999 !important;
+  pointer-events: none !important;
+  opacity: 1 !important;
+  transform-origin: center;
+  filter: drop-shadow(0 18px 32px rgba(0, 0, 0, 0.55)) saturate(1.08);
+  will-change: transform, left, top;
+  transition: none !important;
 }
 .pilot-account-shell.is-drop-target .pilot-account-card {
-  outline: 2px dashed #52dfac;
-  outline-offset: 2px;
+  outline: 1px solid rgba(82, 223, 172, 0.42);
+  outline-offset: 1px;
 }
 .pilot-card-drag-handle {
   cursor: grab;

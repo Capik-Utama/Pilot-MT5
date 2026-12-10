@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { FormEvent, PointerEvent as ReactPointerEvent } from "react";
+import { motion } from "framer-motion";
 import {
   Activity,
   ArrowDown,
@@ -195,13 +196,44 @@ type CardDragSession = {
   pointerId: number;
   startX: number;
   startY: number;
+  grabOffsetX: number;
+  grabOffsetY: number;
+  shell: HTMLElement;
+  baseVisibleIds: string[];
+  baseOrder: string[];
+  ghost: HTMLElement | null;
   timer: number;
   active: boolean;
   targetId: string | null;
   cleanup: () => void;
 };
+function moveAccountOrder(
+  sourceId: string,
+  targetId: string,
+  visibleIds: string[],
+  orderIds: string[],
+  accountIds: string[]
+) {
+  const sourceIndex = visibleIds.indexOf(sourceId);
+  const targetIndex = visibleIds.indexOf(targetId);
+  if (sourceIndex < 0 || targetIndex < 0 || sourceIndex === targetIndex)
+    return null;
+
+  const completeOrder = [...new Set([...orderIds, ...accountIds])];
+  const nextVisibleIds = [...visibleIds];
+  const [movedId] = nextVisibleIds.splice(sourceIndex, 1);
+  nextVisibleIds.splice(targetIndex, 0, movedId);
+  const visibleSlots = visibleIds
+    .map(id => completeOrder.indexOf(id))
+    .filter(index => index >= 0)
+    .sort((a, b) => a - b);
+  visibleSlots.forEach((slot, index) => {
+    completeOrder[slot] = nextVisibleIds[index];
+  });
+  return completeOrder;
+}
 const EMPTY_CARDS_REFRESH_MS = 5_000;
-const CARD_ORDER_SYNC_INTERVAL_MS = 2_000;
+const CARD_ORDER_SYNC_INTERVAL_MS = 10_000;
 const CARD_METRICS_REFRESH_MS = 500;
 const DEFAULT_TELEMETRY_INTERVAL_MS = 1_000;
 const DEFAULT_POLL_INTERVAL_MS = 1_000;
@@ -548,6 +580,8 @@ export default function Home() {
   const accessCheckUserRef = useRef<string | null | undefined>(undefined);
   const [accounts, setAccounts] = useState<Account[]>([]);
   const [accountOrderIds, setAccountOrderIds] = useState<string[]>([]);
+  const [dragPreviewAccountOrderIds, setDragPreviewAccountOrderIds] =
+    useState<string[] | null>(null);
   const [draggingAccountId, setDraggingAccountId] = useState<string | null>(
     null
   );
@@ -1196,8 +1230,9 @@ ${serializedBody ?? ""}`).byteLength;
         account.connection_status === connectionFilter;
       return matchesSearch && matchesConnection;
     });
-    if (!accountOrderIds.length) return matchingAccounts;
-    const order = new Map(accountOrderIds.map((id, index) => [id, index]));
+    const activeOrderIds = dragPreviewAccountOrderIds ?? accountOrderIds;
+    if (!activeOrderIds.length) return matchingAccounts;
+    const order = new Map(activeOrderIds.map((id, index) => [id, index]));
     return matchingAccounts
       .map((account, index) => ({ account, index }))
       .sort(
@@ -1207,32 +1242,33 @@ ${serializedBody ?? ""}`).byteLength;
           a.index - b.index
       )
       .map(({ account }) => account);
-  }, [accounts, accountSearch, connectionFilter, accountOrderIds]);
+  }, [
+    accounts,
+    accountSearch,
+    connectionFilter,
+    accountOrderIds,
+    dragPreviewAccountOrderIds,
+  ]);
 
   accountOrderIdsRef.current = accountOrderIds;
   accountIdsRef.current = accounts.map(account => account.id);
   filteredAccountIdsRef.current = filteredAccounts.map(account => account.id);
   userIdRef.current = user?.id ?? null;
 
-  const persistCardMove = (sourceId: string, targetId: string) => {
-    const visibleIds = filteredAccountIdsRef.current;
-    const sourceIndex = visibleIds.indexOf(sourceId);
-    const targetIndex = visibleIds.indexOf(targetId);
-    if (sourceIndex < 0 || targetIndex < 0 || sourceIndex === targetIndex) return;
-
-    const completeOrder = [
-      ...new Set([...accountOrderIdsRef.current, ...accountIdsRef.current]),
-    ];
-    const nextVisibleIds = [...visibleIds];
-    const [movedId] = nextVisibleIds.splice(sourceIndex, 1);
-    nextVisibleIds.splice(targetIndex, 0, movedId);
-    const visibleSlots = visibleIds
-      .map(id => completeOrder.indexOf(id))
-      .filter(index => index >= 0)
-      .sort((a, b) => a - b);
-    visibleSlots.forEach((slot, index) => {
-      completeOrder[slot] = nextVisibleIds[index];
-    });
+  const persistCardMove = (
+    sourceId: string,
+    targetId: string,
+    visibleIds = filteredAccountIdsRef.current,
+    baseOrder = accountOrderIdsRef.current
+  ) => {
+    const completeOrder = moveAccountOrder(
+      sourceId,
+      targetId,
+      visibleIds,
+      baseOrder,
+      accountIdsRef.current
+    );
+    if (!completeOrder) return;
 
     lastAccountOrderChangeAtRef.current = Date.now();
     accountOrderIdsRef.current = completeOrder;
@@ -1264,12 +1300,25 @@ ${serializedBody ?? ""}`).byteLength;
     accountId: string
   ) => {
     if (event.button !== 0 || cardDragSessionRef.current) return;
+    const shell = event.currentTarget.closest<HTMLElement>(
+      "[data-account-card-id]"
+    );
+    if (!shell) return;
+    const shellRect = shell.getBoundingClientRect();
     const pointerId = event.pointerId;
     const session: CardDragSession = {
       accountId,
       pointerId,
       startX: event.clientX,
       startY: event.clientY,
+      grabOffsetX: event.clientX - shellRect.left,
+      grabOffsetY: event.clientY - shellRect.top,
+      shell,
+      baseVisibleIds: [...filteredAccountIdsRef.current],
+      baseOrder: [
+        ...new Set([...accountOrderIdsRef.current, ...accountIdsRef.current]),
+      ],
+      ghost: null,
       timer: 0,
       active: false,
       targetId: accountId,
@@ -1283,8 +1332,19 @@ ${serializedBody ?? ""}`).byteLength;
       cardDragSessionRef.current = null;
       setDraggingAccountId(null);
       setDropTargetAccountId(null);
-      if (shouldCommit && session.active && session.targetId) {
-        persistCardMove(session.accountId, session.targetId);
+      setDragPreviewAccountOrderIds(null);
+      if (
+        shouldCommit &&
+        session.active &&
+        session.targetId &&
+        session.targetId !== session.accountId
+      ) {
+        persistCardMove(
+          session.accountId,
+          session.targetId,
+          session.baseVisibleIds,
+          session.baseOrder
+        );
       }
     };
     const onPointerMove = (moveEvent: PointerEvent) => {
@@ -1299,13 +1359,24 @@ ${serializedBody ?? ""}`).byteLength;
       }
       if (!session.active) return;
       moveEvent.preventDefault();
+      if (session.ghost) {
+        session.ghost.style.transform = `translate3d(${moveEvent.clientX - session.startX}px, ${moveEvent.clientY - session.startY}px, 0) scale(1.035)`;
+      }
       const target = document
         .elementFromPoint(moveEvent.clientX, moveEvent.clientY)
         ?.closest<HTMLElement>("[data-account-card-id]");
       const targetId = target?.dataset.accountCardId ?? null;
-      if (targetId !== session.targetId) {
+      if (targetId && targetId !== session.targetId) {
         session.targetId = targetId;
         setDropTargetAccountId(targetId);
+        const previewOrder = moveAccountOrder(
+          session.accountId,
+          targetId,
+          session.baseVisibleIds,
+          session.baseOrder,
+          accountIdsRef.current
+        );
+        if (previewOrder) setDragPreviewAccountOrderIds(previewOrder);
       }
     };
     const onPointerUp = (upEvent: PointerEvent) => {
@@ -1318,6 +1389,8 @@ ${serializedBody ?? ""}`).byteLength;
       window.removeEventListener("pointermove", onPointerMove);
       window.removeEventListener("pointerup", onPointerUp);
       window.removeEventListener("pointercancel", onPointerCancel);
+      session.ghost?.remove();
+      session.shell.classList.remove("is-drag-placeholder");
     };
     cardDragSessionRef.current = session;
     window.addEventListener("pointermove", onPointerMove, { passive: false });
@@ -1326,8 +1399,26 @@ ${serializedBody ?? ""}`).byteLength;
     session.timer = window.setTimeout(() => {
       if (cardDragSessionRef.current !== session) return;
       session.active = true;
+      const rect = session.shell.getBoundingClientRect();
+      const ghost = session.shell.cloneNode(true) as HTMLElement;
+      ghost.classList.remove("is-drop-target", "is-drag-placeholder");
+      ghost.classList.add("is-dragging", "pilot-card-drag-ghost");
+      ghost.removeAttribute("data-account-card-id");
+      ghost.setAttribute("aria-hidden", "true");
+      ghost.querySelectorAll("[id]").forEach(element =>
+        element.removeAttribute("id")
+      );
+      ghost.style.left = `${rect.left}px`;
+      ghost.style.top = `${rect.top}px`;
+      ghost.style.width = `${rect.width}px`;
+      ghost.style.height = `${rect.height}px`;
+      ghost.style.transform = "scale(1.035)";
+      document.body.appendChild(ghost);
+      session.ghost = ghost;
+      session.shell.classList.add("is-drag-placeholder");
       setDraggingAccountId(accountId);
       setDropTargetAccountId(accountId);
+      setDragPreviewAccountOrderIds(session.baseOrder);
     }, 450);
   };
 
@@ -2357,7 +2448,10 @@ ${serializedBody ?? ""}`).byteLength;
                 const displayMode =
                   currencyModes[account.id] ?? account.display_currency;
                 return (
-                  <div
+                  <motion.div
+                    initial={false}
+                    layout="position"
+                    transition={{ layout: { duration: 0.22, ease: "easeOut" } }}
                     className={`pilot-account-shell${draggingAccountId === account.id ? " is-dragging" : ""}${dropTargetAccountId === account.id && draggingAccountId !== account.id ? " is-drop-target" : ""}`}
                     data-account-card-id={account.id}
                     key={account.id}
@@ -2506,7 +2600,7 @@ ${serializedBody ?? ""}`).byteLength;
                         </button>
                       </div>
                     </article>
-                  </div>
+                  </motion.div>
                 );
               })}
             </div>
