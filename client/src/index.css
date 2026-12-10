@@ -3340,10 +3340,16 @@ p {
   background: rgba(3, 10, 20, 0.48);
 }
 .pilot-account-title {
+  width: 100%;
   justify-content: center;
   text-align: center;
 }
+.pilot-account-title > span {
+  width: 100%;
+}
 .pilot-account-title h3 {
+  width: 100%;
+  text-align: center;
   color: #00ff00;
   font-family: "IBM Plex Mono", ui-monospace, monospace;
   font-size: clamp(18px, calc(1.35vw + 4px), 25px);

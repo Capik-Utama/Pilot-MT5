@@ -408,7 +408,8 @@ void CreateDashboard() {
    ObjectSetString(0, bgName, OBJPROP_TEXT, "");
    ObjectSetInteger(0, bgName, OBJPROP_BACK, false);
 
-   CreateUILabel("Header", "*Grid_By_Capik*", 240, 16, clrLime, 22, true);
+   CreateUILabel("Header", "Martiangle", 405, 16, clrLime, 22, true);
+   ObjectSetInteger(0, UIPrefix + "Header", OBJPROP_ANCHOR, ANCHOR_UPPER);
 
    CreateUIButton("BtnManual", "MANUAL", 240, 50, 105, 22, (!isAutoTradingActive ? clrLime : clrGray), clrWhite, 11);
    CreateUIButton("BtnAuto", "AUTO", 115, 50, 105, 22, (isAutoTradingActive ? clrLime : clrGray), clrWhite, 11);

@@ -1,5 +1,5 @@
 //+------------------------------------------------------------------+
-//|                                     Hedging_By_Capik.mq5         |
+//|                                        HedgingTrap.mq5           |
 //|                                  Copyright 2026, Gemini AI Labs  |
 //+------------------------------------------------------------------+
 #property copyright "Copyright 2026"
@@ -1018,7 +1018,8 @@ void CreateDashboard()
       ObjectSetInteger(0, bgName, OBJPROP_BACK, false); 
    }
 
-   CreateUILabel("Header", "Hedging_By_Capik", 240, 16, clrLime, 18, true);
+   CreateUILabel("Header", "HedgingTrap", 405, 16, clrLime, 18, true);
+   ObjectSetInteger(0, UIPrefix + "Header", OBJPROP_ANCHOR, ANCHOR_UPPER);
 
    CreateUIButton("BtnManual", "MANUAL", 240, 50, 105, 22, (!isAutoTradingActive ? clrLime : clrGray), clrWhite, 12);
    CreateUIButton("BtnAuto", "AUTO", 115, 50, 105, 22, (isAutoTradingActive ? clrLime : clrGray), clrWhite, 12);
