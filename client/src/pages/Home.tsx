@@ -2073,7 +2073,7 @@ ${serializedBody ?? ""}`).byteLength;
                               void sendAction(account, "close_profit")
                             }
                           >
-                            CLOSE PROFI
+                            CLOSE PROFIT
                           </button>
                           <button
                             className="close-all"

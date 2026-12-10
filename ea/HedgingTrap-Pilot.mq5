@@ -1029,7 +1029,7 @@ void CreateDashboard()
    CreateUIButton("BtnCloseSell", "CLOSE SELL", 240, 107, 105, 25, C'150,0,0', clrWhite, 12);
    CreateUIButton("BtnCloseBuy", "CLOSE BUY", 115, 107, 105, 25, C'0,0,150', clrWhite, 12);
 
-   CreateUIButton("BtnCloseProfit", "CLOSE PROFI", 240, 138, 105, 26, C'0,120,0', clrWhite, 11);
+   CreateUIButton("BtnCloseProfit", "CLOSE PROFIT", 240, 138, 105, 26, C'0,120,0', clrWhite, 11);
    CreateUIButton("BtnCloseAll", "CLOSE ALL", 115, 138, 105, 26, C'0,120,0', clrWhite, 12);
 
    CreateUIButton("BtnUsd", "USD", 240, 170, 68, 22, clrLime, clrBlack, 12);
