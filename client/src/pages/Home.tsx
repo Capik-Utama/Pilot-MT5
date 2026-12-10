@@ -201,6 +201,7 @@ type CardDragSession = {
   cleanup: () => void;
 };
 const EMPTY_CARDS_REFRESH_MS = 5_000;
+const CARD_ORDER_SYNC_INTERVAL_MS = 2_000;
 const CARD_METRICS_REFRESH_MS = 500;
 const DEFAULT_TELEMETRY_INTERVAL_MS = 1_000;
 const DEFAULT_POLL_INTERVAL_MS = 1_000;
@@ -556,6 +557,7 @@ export default function Home() {
   const accountOrderIdsRef = useRef<string[]>([]);
   const accountIdsRef = useRef<string[]>([]);
   const filteredAccountIdsRef = useRef<string[]>([]);
+  const lastAccountOrderChangeAtRef = useRef(0);
   const userIdRef = useRef<string | null>(null);
   const cardDragSessionRef = useRef<CardDragSession | null>(null);
   const [loadingAccounts, setLoadingAccounts] = useState(false);
@@ -729,7 +731,10 @@ ${serializedBody ?? ""}`).byteLength;
         const response = await fetch(routeUrl, {
           method,
           headers,
-          ...(path === "/dashboard/tokens" ? { cache: "no-store" as const } : {}),
+          ...(path === "/dashboard/tokens" ||
+          path === "/dashboard/account-order"
+            ? { cache: "no-store" as const }
+            : {}),
           ...(serializedBody === undefined ? {} : { body: serializedBody }),
           ...(controller ? { signal: controller.signal } : {}),
         });
@@ -898,6 +903,81 @@ ${serializedBody ?? ""}`).byteLength;
     );
     return () => window.clearInterval(fallbackTimer);
   }, [accessRole, accountRefreshIntervalMs, loadAccounts, user]);
+
+  useEffect(() => {
+    const userId = user?.id;
+    if (!userId || !accessRole) return;
+
+    let active = true;
+    let requestInFlight = false;
+    const syncAccountOrder = async () => {
+      if (
+        !active ||
+        requestInFlight ||
+        document.visibilityState !== "visible" ||
+        cardDragSessionRef.current
+      )
+        return;
+      requestInFlight = true;
+      try {
+        const result = await callApi("/dashboard/account-order");
+        if (
+          !active ||
+          cardDragSessionRef.current ||
+          Date.now() - lastAccountOrderChangeAtRef.current < 3_000
+        )
+          return;
+        const serverOrder: string[] = Array.isArray(result?.account_order)
+          ? [
+              ...new Set<string>(
+                result.account_order.filter(
+                  (id: unknown): id is string => typeof id === "string"
+                )
+              ),
+            ]
+          : [];
+        if (!serverOrder.length) return;
+
+        const currentOrder = accountOrderIdsRef.current;
+        const hasChanged =
+          currentOrder.length !== serverOrder.length ||
+          serverOrder.some((id, index) => currentOrder[index] !== id);
+        if (!hasChanged) return;
+
+        accountOrderIdsRef.current = serverOrder;
+        setAccountOrderIds(serverOrder);
+        try {
+          localStorage.setItem(
+            `pilot-account-order:${userId}`,
+            JSON.stringify(serverOrder)
+          );
+        } catch {
+          // Server state remains authoritative if local storage is unavailable.
+        }
+      } catch {
+        // Retry on the next interval; this background sync should stay quiet.
+      } finally {
+        requestInFlight = false;
+      }
+    };
+
+    const syncWhenVisible = () => {
+      if (document.visibilityState === "visible") void syncAccountOrder();
+    };
+    void syncAccountOrder();
+    const timer = window.setInterval(
+      () => void syncAccountOrder(),
+      CARD_ORDER_SYNC_INTERVAL_MS
+    );
+    document.addEventListener("visibilitychange", syncWhenVisible);
+    window.addEventListener("focus", syncWhenVisible);
+    return () => {
+      active = false;
+      window.clearInterval(timer);
+      document.removeEventListener("visibilitychange", syncWhenVisible);
+      window.removeEventListener("focus", syncWhenVisible);
+    };
+  }, [accessRole, callApi, user?.id]);
 
   const loadCardMetrics = useCallback(async () => {
     if (!user || metricsRequestInFlight.current) return;
@@ -1154,6 +1234,7 @@ ${serializedBody ?? ""}`).byteLength;
       completeOrder[slot] = nextVisibleIds[index];
     });
 
+    lastAccountOrderChangeAtRef.current = Date.now();
     accountOrderIdsRef.current = completeOrder;
     setAccountOrderIds(completeOrder);
     const ownerId = userIdRef.current;
