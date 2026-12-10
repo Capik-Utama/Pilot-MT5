@@ -575,7 +575,7 @@ export default function Home() {
     downloadedBytesPerSecond: 0,
   });
   const [showTokenGenerate, setShowTokenGenerate] = useState(false);
-  const [tokenCount, setTokenCount] = useState(1);
+  const [tokenCount, setTokenCount] = useState("1");
   const [tokenModal, setTokenModal] = useState<ConnectionToken[] | null>(null);
   const [showTokenList, setShowTokenList] = useState(false);
   const [tokenList, setTokenList] = useState<TokenListItem[]>([]);
@@ -1515,14 +1515,26 @@ ${serializedBody ?? ""}`).byteLength;
 
   const generateTokens = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
+    const requestedCount = Number(tokenCount);
+    if (
+      !Number.isInteger(requestedCount) ||
+      requestedCount < 1 ||
+      requestedCount > 10
+    ) {
+      toast.error("Jumlah token harus berupa angka bulat dari 1 sampai 10.");
+      return;
+    }
     setBusyAction("create");
     try {
       if (!canWrite)
         throw new Error("Akun ini tidak dapat membuat token EA.");
       const result = await callApi("/dashboard/tokens", "POST", {
-        count: tokenCount,
+        count: requestedCount,
       });
-      if (!Array.isArray(result?.tokens) || result.tokens.length !== tokenCount)
+      if (
+        !Array.isArray(result?.tokens) ||
+        result.tokens.length !== requestedCount
+      )
         throw new Error("Server tidak mengembalikan token yang diminta.");
       const newTokenIds = new Set<string>(result.tokens.map((item: ConnectionToken) => item.id));
       setTokenList(current => [
@@ -1533,7 +1545,7 @@ ${serializedBody ?? ""}`).byteLength;
       ]);
       setShowTokenGenerate(false);
       setTokenModal(result.tokens ?? []);
-      setTokenCount(1);
+      setTokenCount("1");
       const refreshed = await loadTokens();
       if (
         !refreshed ||
@@ -2473,7 +2485,7 @@ ${serializedBody ?? ""}`).byteLength;
                   step={1}
                   required
                   value={tokenCount}
-                  onChange={event => setTokenCount(Math.max(1, Math.min(10, Number(event.target.value) || 1)))}
+                  onChange={event => setTokenCount(event.target.value)}
                 />
               </label>
               <div className="pilot-info compact">
