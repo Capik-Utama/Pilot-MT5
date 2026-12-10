@@ -1287,7 +1287,7 @@ void PilotSendTelemetry()
       ",\"equity\":"+DoubleToString(AccountInfoDouble(ACCOUNT_EQUITY),2)+",\"maxDdBuy\":"+DoubleToString(maxDrawdownBase,2)+
       ",\"maxDdSell\":0,\"basketSlSet\":"+DoubleToString(BT_BasketSL_USD,2)+",\"basketSlType\":\"money\",\"dailyTargetSet\":"+DoubleToString(BT_TargetProfitUSD,2)+
       ",\"maxFloatBuy\":0,\"maxFloatSell\":0,\"runningFloat\":"+DoubleToString(floating,2)+",\"openPositions\":"+IntegerToString(GetActivePositionCount())+
-      ",\"eaPanel\":\"trend-by-capik\",
+      ",\"eaPanel\":\"trend-by-capik\","+
       ",\"basketTpSet\":0,\"basketTpType\":\"disabled\",\"pendingOrders\":"+IntegerToString(GetPendingOrderCount())+
       ",\"eaStatus\":\""+status+"\",\"profit\":"+DoubleToString(GetTodayClosedProfitInBase(),2)+",\"floatingProfit\":"+DoubleToString(floating,2)+
       ",\"running\":"+(isAutoTradingActive?"true":"false")+",\"isCentAccount\":"+(IsCentAccount()?"true":"false")+
