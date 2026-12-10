@@ -249,30 +249,22 @@ function AccountRunningProfit({
         );
   };
   return (
-    <div className="pilot-metrics pilot-panel-metrics pilot-card-summary">
+    <div
+      className="pilot-metrics pilot-panel-metrics pilot-card-summary pilot-card-drag-handle"
+      title="Tekan lama lalu geser dari area Running, Profit, atau Status untuk memindahkan kartu"
+      onPointerDown={event => onDragStart(event, account.id)}
+    >
       <div
         className={`metric-running ${account.running_float >= 0 ? "positive" : "negative"}`}
       >
         <span>Running</span>
-        <strong
-          className="pilot-card-drag-handle"
-          title="Tekan lama lalu geser untuk memindahkan kartu"
-          onPointerDown={event => onDragStart(event, account.id)}
-        >
-          {showMoney(account.running_float)}
-        </strong>
+        <strong>{showMoney(account.running_float)}</strong>
       </div>
       <div
         className={`metric-profit ${account.profit >= 0 ? "profit-positive" : "profit-negative"}`}
       >
         <span>Profit</span>
-        <strong
-          className="pilot-card-drag-handle"
-          title="Tekan lama lalu geser untuk memindahkan kartu"
-          onPointerDown={event => onDragStart(event, account.id)}
-        >
-          {showMoney(account.profit)}
-        </strong>
+        <strong>{showMoney(account.profit)}</strong>
       </div>
       <div className="metric-status">
         <span>Status</span>
@@ -654,18 +646,21 @@ export default function Home() {
 
   useEffect(() => {
     if (!user?.id) {
+      accountOrderIdsRef.current = [];
       setAccountOrderIds([]);
       return;
     }
     try {
       const stored = localStorage.getItem(`pilot-account-order:${user.id}`);
       const parsed: unknown = stored ? JSON.parse(stored) : [];
-      setAccountOrderIds(
+      const localOrder =
         Array.isArray(parsed) && parsed.every(id => typeof id === "string")
           ? parsed
-          : []
-      );
+          : [];
+      accountOrderIdsRef.current = localOrder;
+      setAccountOrderIds(localOrder);
     } catch {
+      accountOrderIdsRef.current = [];
       setAccountOrderIds([]);
     }
   }, [user?.id]);
@@ -840,8 +835,35 @@ ${serializedBody ?? ""}`).byteLength;
     if (!user) return;
     setLoadingAccounts(true);
     try {
-      const result = await callApi("/dashboard/accounts");
-      setAccounts(result.accounts ?? []);
+      const [result, orderResult] = await Promise.all([
+        callApi("/dashboard/accounts"),
+        callApi("/dashboard/account-order"),
+      ]);
+      const nextAccounts = result.accounts ?? [];
+      setAccounts(nextAccounts);
+      const serverOrder = Array.isArray(orderResult.account_order)
+        ? orderResult.account_order.filter(
+            (id: unknown): id is string => typeof id === "string"
+          )
+        : [];
+      if (serverOrder.length) {
+        accountOrderIdsRef.current = serverOrder;
+        setAccountOrderIds(serverOrder);
+      } else {
+        const availableIds = new Set(
+          nextAccounts.map((account: Account) => account.id)
+        );
+        const legacyOrder = accountOrderIdsRef.current.filter(id =>
+          availableIds.has(id)
+        );
+        accountOrderIdsRef.current = legacyOrder;
+        setAccountOrderIds(legacyOrder);
+        if (legacyOrder.length) {
+          void callApi("/dashboard/account-order", "PATCH", {
+            accountOrder: legacyOrder,
+          }).catch(() => undefined);
+        }
+      }
     } catch (error) {
       toast.error(
         error instanceof Error ? error.message : "Data akun tidak dapat dimuat."
@@ -1152,6 +1174,15 @@ ${serializedBody ?? ""}`).byteLength;
       } catch {
         toast.error("Urutan kartu tidak dapat disimpan di perangkat ini.");
       }
+      void callApi("/dashboard/account-order", "PATCH", {
+        accountOrder: completeOrder,
+      }).catch(error => {
+        toast.error(
+          error instanceof Error
+            ? error.message
+            : "Urutan kartu tidak dapat disimpan ke server."
+        );
+      });
     }
   };
 

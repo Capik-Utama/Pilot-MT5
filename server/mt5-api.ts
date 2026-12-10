@@ -11,6 +11,7 @@ import {
   mt5CommandEvents,
   pilotUserAccess,
   pilotUserAccountAccess,
+  pilotUserPreferences,
   users,
 } from "../drizzle/schema";
 import {
@@ -306,6 +307,63 @@ export function registerMt5ApiRoutes(app: Express) {
           410,
           "Password management is handled by Supabase Auth."
         );
+      if (
+        path === "/dashboard/account-order" &&
+        (req.method === "GET" || req.method === "PATCH")
+      ) {
+        const allowedRows =
+          access.accessRole === "staff"
+            ? await db
+                .select({ accountId: pilotUserAccountAccess.accountId })
+                .from(pilotUserAccountAccess)
+                .where(
+                  and(
+                    eq(pilotUserAccountAccess.ownerId, owner),
+                    eq(pilotUserAccountAccess.userId, user.id)
+                  )
+                )
+                .limit(25)
+            : await db
+                .select({ accountId: mt5Accounts.id })
+                .from(mt5Accounts)
+                .where(eq(mt5Accounts.ownerId, owner))
+                .orderBy(mt5Accounts.createdAt)
+                .limit(25);
+        const allowedIds = new Set(allowedRows.map(row => row.accountId));
+        if (req.method === "GET") {
+          const preference = await db
+            .select({ accountOrder: pilotUserPreferences.accountOrder })
+            .from(pilotUserPreferences)
+            .where(eq(pilotUserPreferences.userId, user.id))
+            .limit(1);
+          const accountOrder = (preference[0]?.accountOrder ?? []).filter(
+            id => allowedIds.has(id)
+          );
+          return json(res, 200, { account_order: accountOrder });
+        }
+        const requestedOrder = req.body?.accountOrder;
+        if (
+          !Array.isArray(requestedOrder) ||
+          requestedOrder.length > 25 ||
+          requestedOrder.some(id => typeof id !== "string")
+        )
+          return fail(res, 400, "Urutan kartu tidak valid.");
+        const accountOrder = [...new Set(requestedOrder as string[])];
+        if (accountOrder.some(id => !allowedIds.has(id)))
+          return fail(res, 400, "Urutan berisi akun yang tidak dapat diakses.");
+        await db
+          .insert(pilotUserPreferences)
+          .values({
+            userId: user.id,
+            accountOrder,
+            updatedAt: new Date(),
+          })
+          .onConflictDoUpdate({
+            target: pilotUserPreferences.userId,
+            set: { accountOrder, updatedAt: new Date() },
+          });
+        return json(res, 200, { ok: true, account_order: accountOrder });
+      }
       if (path === "/dashboard/logs" && req.method === "GET") {
         const staffAccounts =
           access.accessRole === "staff"

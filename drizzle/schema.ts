@@ -59,6 +59,18 @@ export const users = pgTable(
 export type User = typeof users.$inferSelect;
 export type InsertUser = typeof users.$inferInsert;
 
+export const pilotUserPreferences = pgTable("pilot_user_preferences", {
+  userId: uuid("user_id")
+    .primaryKey()
+    .references(() => users.id, { onDelete: "cascade" }),
+  accountOrder: jsonb("account_order").$type<string[]>().default([]).notNull(),
+  updatedAt: timestamp("updated_at", { withTimezone: true })
+    .defaultNow()
+    .notNull(),
+});
+export type PilotUserPreferences = typeof pilotUserPreferences.$inferSelect;
+export type InsertPilotUserPreferences = typeof pilotUserPreferences.$inferInsert;
+
 export const mt5Accounts = pgTable(
   "mt5_accounts",
   {

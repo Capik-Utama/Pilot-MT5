@@ -145,6 +145,47 @@ async function handleDashboard(req: Request, path: string) {
     });
   }
 
+  if (path === "/dashboard/account-order" && (req.method === "GET" || req.method === "PATCH")) {
+    let allowedAccountIds: string[];
+    if (access.access_role === "staff") {
+      const { data: assignments, error: assignmentError } = await admin.from("pilot_user_account_access")
+        .select("account_id").eq("user_id", user.id).eq("owner_id", access.owner_id).limit(25);
+      if (assignmentError) return respond(500, { error: "Daftar akun staff gagal dibaca." });
+      allowedAccountIds = (assignments ?? []).map((row) => String(row.account_id));
+    } else {
+      const { data: accounts, error: accountError } = await admin.from("mt5_accounts")
+        .select("id").eq("owner_id", access.owner_id).order("created_at", { ascending: true }).limit(25);
+      if (accountError) return respond(500, { error: "Daftar akun gagal dibaca." });
+      allowedAccountIds = (accounts ?? []).map((row) => String(row.id));
+    }
+    const allowed = new Set(allowedAccountIds);
+    if (req.method === "GET") {
+      const { data: preference, error: preferenceError } = await admin.from("pilot_user_preferences")
+        .select("account_order").eq("user_id", user.id).maybeSingle();
+      if (preferenceError) return respond(500, { error: "Urutan kartu gagal dibaca." });
+      const accountOrder = Array.isArray(preference?.account_order)
+        ? preference.account_order.filter((id: unknown): id is string => typeof id === "string" && allowed.has(id))
+        : [];
+      return respond(200, { account_order: accountOrder });
+    }
+    const body = await jsonBody(req);
+    const requestedOrder = body?.accountOrder;
+    if (!Array.isArray(requestedOrder) || requestedOrder.length > 25 || requestedOrder.some((id) => typeof id !== "string")) {
+      return respond(400, { error: "Urutan kartu tidak valid." });
+    }
+    const accountOrder = [...new Set(requestedOrder as string[])];
+    if (accountOrder.some((id) => !allowed.has(id))) {
+      return respond(400, { error: "Urutan berisi akun yang tidak dapat diakses." });
+    }
+    const { error: saveError } = await admin.from("pilot_user_preferences").upsert({
+      user_id: user.id,
+      account_order: accountOrder,
+      updated_at: new Date().toISOString(),
+    });
+    if (saveError) return respond(500, { error: "Urutan kartu gagal disimpan." });
+    return respond(200, { ok: true, account_order: accountOrder });
+  }
+
   if (path === "/dashboard/logs" && req.method === "GET") {
     const { data: commands, error: commandError } = await admin.from("mt5_commands").select(
       "id,account_id,action,status,result_message,created_at,completed_at,requested_by_user_id",

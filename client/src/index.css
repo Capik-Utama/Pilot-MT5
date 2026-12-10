@@ -3779,6 +3779,14 @@ p {
   user-select: none;
   -webkit-user-select: none;
 }
+.pilot-card-summary.pilot-card-drag-handle {
+  cursor: grab;
+  border-radius: 4px;
+  transition: background-color 140ms ease;
+}
+.pilot-card-summary.pilot-card-drag-handle:hover {
+  background: rgba(82, 223, 172, 0.06);
+}
 .pilot-account-shell.is-dragging .pilot-card-drag-handle {
   cursor: grabbing;
 }
