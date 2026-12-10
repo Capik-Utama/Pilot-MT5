@@ -119,6 +119,9 @@ function isTrendAccount(account: Account) {
       config.JarakTrailingPending === 0)
   );
 }
+function isCentDisplayAccount(account: Account) {
+  return account.is_cent_account || /IDC|USC|CENT/i.test(account.currency);
+}
 type CardMetric = Pick<
   Account,
   | "id"
@@ -1984,7 +1987,9 @@ ${serializedBody ?? ""}`).byteLength;
                   !account.telemetry_received ||
                   busyAccountIds.has(account.id);
                 const displayMode = isTrendAccount(account)
-                  ? account.display_currency
+                  ? isCentDisplayAccount(account)
+                    ? "CENT"
+                    : account.display_currency
                   : (currencyModes[account.id] ?? account.display_currency);
                 return (
                   <div className="pilot-account-shell" key={account.id}>
@@ -2350,7 +2355,9 @@ ${serializedBody ?? ""}`).byteLength;
               account={editingAccount}
               displayMode={
                 isTrendAccount(editingAccount)
-                  ? editingAccount.display_currency
+                  ? isCentDisplayAccount(editingAccount)
+                    ? "CENT"
+                    : editingAccount.display_currency
                   : (currencyModes[editingAccount.id] ??
                     editingAccount.display_currency)
               }

@@ -270,7 +270,8 @@ bool IsCentAccount()
    string accCurrency = AccountInfoString(ACCOUNT_CURRENCY);
    string symbol = _Symbol;
    
-   if(StringFind(accCurrency, "USC") >= 0 || 
+   if(StringFind(accCurrency, "USC") >= 0 ||
+      StringFind(accCurrency, "IDC") >= 0 ||
       StringFind(accCurrency, "Cent") >= 0 || 
       StringFind(accCurrency, "cent") >= 0 || 
       StringFind(symbol, ".sc") >= 0 ||
