@@ -112,7 +112,17 @@ function eaCardTitle(account: Account) {
 }
 type CardMetric = Pick<
   Account,
-  "id" | "running_float" | "profit" | "telemetry_received"
+  | "id"
+  | "display_currency"
+  | "display_rate"
+  | "max_dd_buy"
+  | "basket_sl_set"
+  | "daily_target_set"
+  | "pending_orders"
+  | "ea_status"
+  | "running_float"
+  | "profit"
+  | "telemetry_received"
 >;
 
 type ConnectionToken = { label: string; token: string };
@@ -312,9 +322,7 @@ function AccountTelemetry({
     ? "—"
     : finiteNumber(account.max_dd_buy) === null
       ? "INVALID"
-      : account.max_dd_buy === 0
-        ? showMoney(0)
-        : `-${showMoney(account.max_dd_buy)}`;
+      : showMoney(account.max_dd_buy);
   const basketSlValue = finiteNumber(account.basket_sl_set);
   const basketSlDisplay = !account.telemetry_received
     ? "Basket SL Set: —"
@@ -826,15 +834,33 @@ ${serializedBody ?? ""}`).byteLength;
         const metric = item as Partial<CardMetric>;
         const runningFloat = finiteNumber(metric.running_float);
         const profit = finiteNumber(metric.profit);
+        const maxDdBuy = finiteNumber(metric.max_dd_buy);
+        const basketSlSet = finiteNumber(metric.basket_sl_set);
+        const dailyTargetSet = finiteNumber(metric.daily_target_set);
+        const pendingOrders = finiteNumber(metric.pending_orders);
         if (
           typeof metric.id !== "string" ||
           typeof metric.telemetry_received !== "boolean" ||
           runningFloat === null ||
-          profit === null
+          profit === null ||
+          maxDdBuy === null ||
+          basketSlSet === null ||
+          dailyTargetSet === null ||
+          pendingOrders === null ||
+          typeof metric.display_currency !== "string" ||
+          typeof metric.display_rate !== "number" ||
+          typeof metric.ea_status !== "string"
         )
           continue;
         metrics.set(metric.id, {
           id: metric.id,
+          display_currency: metric.display_currency as DisplayCurrency,
+          display_rate: metric.display_rate,
+          max_dd_buy: maxDdBuy,
+          basket_sl_set: basketSlSet,
+          daily_target_set: dailyTargetSet,
+          pending_orders: pendingOrders,
+          ea_status: metric.ea_status,
           running_float: runningFloat,
           profit,
           telemetry_received: metric.telemetry_received,
@@ -846,6 +872,13 @@ ${serializedBody ?? ""}`).byteLength;
           const metric = metrics.get(account.id);
           if (!metric) return account;
           if (
+            account.display_currency === metric.display_currency &&
+            account.display_rate === metric.display_rate &&
+            account.max_dd_buy === metric.max_dd_buy &&
+            account.basket_sl_set === metric.basket_sl_set &&
+            account.daily_target_set === metric.daily_target_set &&
+            account.pending_orders === metric.pending_orders &&
+            account.ea_status === metric.ea_status &&
             account.running_float === metric.running_float &&
             account.profit === metric.profit &&
             account.telemetry_received === metric.telemetry_received
@@ -854,6 +887,13 @@ ${serializedBody ?? ""}`).byteLength;
           changed = true;
           return {
             ...account,
+            display_currency: metric.display_currency,
+            display_rate: metric.display_rate,
+            max_dd_buy: metric.max_dd_buy,
+            basket_sl_set: metric.basket_sl_set,
+            daily_target_set: metric.daily_target_set,
+            pending_orders: metric.pending_orders,
+            ea_status: metric.ea_status,
             running_float: metric.running_float,
             profit: metric.profit,
             telemetry_received: metric.telemetry_received,

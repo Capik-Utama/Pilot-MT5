@@ -1226,7 +1226,7 @@ void PilotSendTelemetry()
    else if(targetDailyReached) status="DAILY TARGET REACHED";
    string body="{\"accountName\":\""+PilotJsonEscape(AccountInfoString(ACCOUNT_NAME))+"\",\"login\":"+IntegerToString((long)AccountInfoInteger(ACCOUNT_LOGIN))+
       ",\"serverName\":\""+PilotJsonEscape(AccountInfoString(ACCOUNT_SERVER))+"\",\"balance\":"+DoubleToString(AccountInfoDouble(ACCOUNT_BALANCE),2)+
-      ",\"equity\":"+DoubleToString(AccountInfoDouble(ACCOUNT_EQUITY),2)+",\"maxDdBuy\":"+DoubleToString(MathAbs(maxDrawdownBase),2)+
+      ",\"equity\":"+DoubleToString(AccountInfoDouble(ACCOUNT_EQUITY),2)+",\"maxDdBuy\":"+DoubleToString(maxDrawdownBase,2)+
       ",\"maxDdSell\":0,\"basketSlSet\":"+DoubleToString(BT_BasketSL_USD,2)+",\"basketSlType\":\"money\",\"dailyTargetSet\":"+DoubleToString(BT_TargetProfitUSD,2)+
       ",\"maxFloatBuy\":0,\"maxFloatSell\":0,\"runningFloat\":"+DoubleToString(floating,2)+",\"openPositions\":"+IntegerToString(GetActivePositionCount())+
       ",\"eaPanel\":\"trend-by-capik\",\"minimumBalanceSet\":"+DoubleToString(GetMinBalanceInBase(),2)+

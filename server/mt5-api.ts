@@ -706,6 +706,13 @@ export function registerMt5ApiRoutes(app: Express) {
         const metrics = await db
           .select({
             id: mt5Accounts.id,
+            displayCurrency: mt5Accounts.displayCurrency,
+            displayRate: mt5Accounts.displayRate,
+            maxDdBuy: mt5Accounts.maxDdBuy,
+            basketSlSet: mt5Accounts.basketSlSet,
+            dailyTargetSet: mt5Accounts.dailyTargetSet,
+            pendingOrders: mt5Accounts.pendingOrders,
+            eaStatus: mt5Accounts.eaStatus,
             runningFloat: mt5Accounts.runningFloat,
             profit: mt5Accounts.profit,
             telemetryReceived: mt5Accounts.telemetryReceived,
@@ -717,6 +724,13 @@ export function registerMt5ApiRoutes(app: Express) {
         return json(res, 200, {
           metrics: metrics.map(metric => ({
             id: metric.id,
+            display_currency: metric.displayCurrency,
+            display_rate: metric.displayRate,
+            max_dd_buy: metric.maxDdBuy,
+            basket_sl_set: metric.basketSlSet,
+            daily_target_set: metric.dailyTargetSet,
+            pending_orders: metric.pendingOrders,
+            ea_status: metric.eaStatus,
             running_float: metric.runningFloat,
             profit: metric.profit,
             telemetry_received: metric.telemetryReceived,
