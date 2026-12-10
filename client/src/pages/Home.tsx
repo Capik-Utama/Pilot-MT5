@@ -152,6 +152,7 @@ type TokenListItem = {
   id: string;
   label: string;
   token_hint: string;
+  token: string | null;
   used: boolean;
   online: boolean;
   created_at: string;
@@ -579,6 +580,8 @@ export default function Home() {
   const [showTokenList, setShowTokenList] = useState(false);
   const [tokenList, setTokenList] = useState<TokenListItem[]>([]);
   const [loadingTokens, setLoadingTokens] = useState(false);
+  const [selectedTokenIds, setSelectedTokenIds] = useState<string[]>([]);
+  const [deletingTokens, setDeletingTokens] = useState(false);
   const tokenListRequestId = useRef(0);
   const [copied, setCopied] = useState(false);
   const [busyAction, setBusyAction] = useState<string | null>(null);
@@ -827,34 +830,43 @@ ${serializedBody ?? ""}`).byteLength;
     if (!user) return;
     setLoadingAccounts(true);
     try {
-      const [result, orderResult] = await Promise.all([
-        callApi("/dashboard/accounts"),
-        callApi("/dashboard/account-order"),
-      ]);
-      const nextAccounts = result.accounts ?? [];
-      setAccounts(nextAccounts);
-      const serverOrder = Array.isArray(orderResult.account_order)
-        ? orderResult.account_order.filter(
-            (id: unknown): id is string => typeof id === "string"
-          )
+      const result = await callApi("/dashboard/accounts");
+      const nextAccounts = Array.isArray(result?.accounts)
+        ? result.accounts
         : [];
-      if (serverOrder.length) {
-        accountOrderIdsRef.current = serverOrder;
-        setAccountOrderIds(serverOrder);
-      } else {
-        const availableIds = new Set(
-          nextAccounts.map((account: Account) => account.id)
-        );
-        const legacyOrder = accountOrderIdsRef.current.filter(id =>
+      setAccounts(nextAccounts);
+      const availableIds = new Set(
+        nextAccounts.map((account: Account) => account.id)
+      );
+      try {
+        const orderResult = await callApi("/dashboard/account-order");
+        const serverOrder = Array.isArray(orderResult?.account_order)
+          ? orderResult.account_order.filter(
+              (id: unknown): id is string => typeof id === "string"
+            )
+          : [];
+        if (serverOrder.length) {
+          accountOrderIdsRef.current = serverOrder;
+          setAccountOrderIds(serverOrder);
+        } else {
+          const legacyOrder = accountOrderIdsRef.current.filter(id =>
+            availableIds.has(id)
+          );
+          accountOrderIdsRef.current = legacyOrder;
+          setAccountOrderIds(legacyOrder);
+          if (legacyOrder.length) {
+            void callApi("/dashboard/account-order", "PATCH", {
+              accountOrder: legacyOrder,
+            }).catch(() => undefined);
+          }
+        }
+      } catch {
+        // Card ordering is optional; it must not hide successfully loaded accounts.
+        const fallbackOrder = accountOrderIdsRef.current.filter(id =>
           availableIds.has(id)
         );
-        accountOrderIdsRef.current = legacyOrder;
-        setAccountOrderIds(legacyOrder);
-        if (legacyOrder.length) {
-          void callApi("/dashboard/account-order", "PATCH", {
-            accountOrder: legacyOrder,
-          }).catch(() => undefined);
-        }
+        accountOrderIdsRef.current = fallbackOrder;
+        setAccountOrderIds(fallbackOrder);
       }
     } catch (error) {
       toast.error(
@@ -1433,6 +1445,9 @@ ${serializedBody ?? ""}`).byteLength;
         throw new Error("Respons daftar token dari server tidak valid.");
       const tokens = result.tokens as TokenListItem[];
       setTokenList(tokens);
+      setSelectedTokenIds(current =>
+        current.filter(id => tokens.some(item => item.id === id))
+      );
       return tokens;
     } catch (error) {
       if (requestId !== tokenListRequestId.current) return null;
@@ -1444,6 +1459,59 @@ ${serializedBody ?? ""}`).byteLength;
       if (requestId === tokenListRequestId.current) setLoadingTokens(false);
     }
   }, [callApi, canWrite, user]);
+
+  const copyInventoryToken = async (item: TokenListItem) => {
+    if (!item.token) {
+      toast.error(
+        "Token lama hanya tersimpan sebagai hash dan tidak dapat dipulihkan. Generate token baru untuk EA tambahan."
+      );
+      return;
+    }
+    try {
+      await navigator.clipboard.writeText(item.token);
+      toast.success(`Token ${item.label} disalin.`);
+    } catch {
+      toast.error("Clipboard tidak tersedia. Salin token dari teks di layar.");
+    }
+  };
+
+  const deleteSelectedTokens = async () => {
+    if (!canWrite || deletingTokens || !selectedTokenIds.length) return;
+    const selected = tokenList.filter(item =>
+      selectedTokenIds.includes(item.id)
+    );
+    if (!selected.length) {
+      setSelectedTokenIds([]);
+      return;
+    }
+    const onlineCount = selected.filter(item => item.online).length;
+    const statusWarning = onlineCount
+      ? ` ${onlineCount} token sedang ONLINE menurut status terakhir.`
+      : "";
+    if (
+      !window.confirm(
+        `Hapus ${selected.length} token terpilih?${statusWarning} Tindakan ini mencabut koneksi/kontrol Pilot dan menghapus kartu EA; terminal MT5 dan EA tetap berjalan, tetapi tidak lagi terhubung ke Pilot. Tindakan ini tidak dapat dibatalkan.`
+      )
+    )
+      return;
+    setDeletingTokens(true);
+    try {
+      await callApi("/dashboard/tokens", "DELETE", {
+        ids: selected.map(item => item.id),
+      });
+      const removedIds = new Set(selected.map(item => item.id));
+      setTokenList(current => current.filter(item => !removedIds.has(item.id)));
+      setSelectedTokenIds([]);
+      await loadAccounts();
+      toast.success(`${selected.length} token berhasil dihapus.`);
+    } catch (error) {
+      toast.error(
+        error instanceof Error ? error.message : "Token gagal dihapus."
+      );
+    } finally {
+      setDeletingTokens(false);
+    }
+  };
 
   const generateTokens = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -2460,19 +2528,92 @@ ${serializedBody ?? ""}`).byteLength;
             <button className="pilot-modal-x" aria-label="Tutup list token" onClick={() => setShowTokenList(false)}><X size={18} /></button>
             <div className="pilot-kicker">INVENTARIS KONEKSI</div>
             <h2 id="pilot-token-list-title">List Token</h2>
-            <p>Token siap pakai dan token yang sudah terhubung ke EA.</p>
+            <p>
+              Token lengkap dapat disalin oleh owner. Token lama yang hanya
+              tersimpan sebagai hash tidak dapat dipulihkan; generate token baru
+              untuk EA tambahan.
+            </p>
             {loadingTokens ? (
               <div className="pilot-sidebar-hint">Memuat token…</div>
             ) : tokenList.length ? (
-              <div className="pilot-token-inventory">
-                {tokenList.map(item => (
-                  <div className="pilot-token-inventory-row" key={item.id}>
-                    <span className={`pilot-token-status-dot ${item.used ? "used" : "ready"}`} aria-label={item.used ? "Token terpakai" : "Token ready"} />
-                    <div><strong>{item.label}</strong><small>•••• {item.token_hint}</small></div>
-                    <b className={item.used ? "is-token-used" : "is-token-ready"}>{item.used ? (item.online ? "ONLINE" : "USED") : "READY"}</b>
-                  </div>
-                ))}
-              </div>
+              <>
+                <div className="pilot-token-inventory-toolbar">
+                  <label>
+                    <input
+                      type="checkbox"
+                      aria-label="Pilih semua token"
+                      checked={
+                        tokenList.length > 0 &&
+                        tokenList.every(item => selectedTokenIds.includes(item.id))
+                      }
+                      onChange={event =>
+                        setSelectedTokenIds(
+                          event.target.checked ? tokenList.map(item => item.id) : []
+                        )
+                      }
+                    />
+                    Pilih semua
+                  </label>
+                  <button
+                    type="button"
+                    className="pilot-token-delete"
+                    disabled={!selectedTokenIds.length || deletingTokens}
+                    onClick={() => void deleteSelectedTokens()}
+                  >
+                    {deletingTokens
+                      ? "Menghapus…"
+                      : `Hapus terpilih${selectedTokenIds.length ? ` (${selectedTokenIds.length})` : ""}`}
+                  </button>
+                </div>
+                <div className="pilot-token-inventory">
+                  {tokenList.map(item => (
+                    <div className="pilot-token-inventory-row" key={item.id}>
+                      <label className="pilot-token-select">
+                        <input
+                          type="checkbox"
+                          aria-label={`Pilih token ${item.label} untuk dihapus`}
+                          checked={selectedTokenIds.includes(item.id)}
+                          onChange={event =>
+                            setSelectedTokenIds(current =>
+                              event.target.checked
+                                ? [...current, item.id]
+                                : current.filter(id => id !== item.id)
+                            )
+                          }
+                        />
+                      </label>
+                      <span
+                        className={`pilot-token-status-dot ${item.used ? "used" : "ready"}`}
+                        aria-label={item.used ? "Token terpakai" : "Token ready"}
+                      />
+                      <div className="pilot-token-details">
+                        <strong>{item.label}</strong>
+                        <small>•••• {item.token_hint}</small>
+                        {item.token ? (
+                          <>
+                            <code>{item.token}</code>
+                            <button
+                              type="button"
+                              className="pilot-token-copy"
+                              onClick={() => void copyInventoryToken(item)}
+                            >
+                              <Copy size={13} /> Salin token
+                            </button>
+                          </>
+                        ) : (
+                          <small className="pilot-token-legacy">
+                            Token lama tidak dapat dipulihkan; generate token
+                            baru jika perlu dipasang ke EA lain.
+                          </small>
+                        )}
+                      </div>
+                      <b className={item.used ? "is-token-used" : "is-token-ready"}>
+                        {item.used ? (item.online ? "ONLINE" : "USED") : "READY"}
+                      </b>
+                    </div>
+                  ))}
+                </div>
+              </>
             ) : (
               <div className="pilot-sidebar-hint">Belum ada token.</div>
             )}

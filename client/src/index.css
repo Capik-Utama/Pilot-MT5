@@ -5468,7 +5468,7 @@ p {
 }
 .pilot-token-inventory-row {
   display: grid;
-  grid-template-columns: auto minmax(0, 1fr) auto;
+  grid-template-columns: auto auto minmax(0, 1fr) auto;
   align-items: center;
   gap: 9px;
   padding: 9px 10px;
@@ -5479,7 +5479,7 @@ p {
 .pilot-token-inventory-row > div {
   display: grid;
   min-width: 0;
-  gap: 2px;
+  gap: 5px;
 }
 .pilot-token-inventory-row strong,
 .pilot-token-inventory-row small {
@@ -5495,6 +5495,81 @@ p {
 .pilot-token-inventory-row b {
   font-size: 10px;
   letter-spacing: 0.06em;
+  white-space: nowrap;
+}
+.pilot-token-inventory-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin: 12px 0 8px;
+}
+.pilot-token-inventory-toolbar label,
+.pilot-token-select {
+  display: flex !important;
+  grid-template-columns: none !important;
+  align-items: center;
+  gap: 8px !important;
+  color: var(--text) !important;
+  cursor: pointer;
+  font-size: 11px !important;
+}
+.pilot-token-inventory-toolbar input[type="checkbox"],
+.pilot-token-select input[type="checkbox"] {
+  width: 16px !important;
+  height: 16px !important;
+  flex: 0 0 16px;
+  margin: 0;
+  accent-color: #22d3ee;
+}
+.pilot-token-delete,
+.pilot-token-copy {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  border: 1px solid rgba(240, 120, 120, 0.28);
+  border-radius: 5px;
+  color: #f19a94;
+  background: rgba(240, 120, 120, 0.07);
+  font-size: 10px;
+}
+.pilot-token-delete {
+  min-height: 32px;
+  padding: 0 10px;
+}
+.pilot-token-delete:hover:not(:disabled) {
+  border-color: rgba(240, 120, 120, 0.55);
+  background: rgba(240, 120, 120, 0.13);
+}
+.pilot-token-copy {
+  justify-self: start;
+  min-height: 28px;
+  padding: 0 9px;
+  border-color: rgba(34, 211, 238, 0.24);
+  color: #73dcec;
+  background: rgba(34, 211, 238, 0.06);
+}
+.pilot-token-details code {
+  display: block;
+  max-width: 100%;
+  padding: 6px 7px;
+  border: 1px solid rgba(34, 211, 238, 0.13);
+  border-radius: 4px;
+  color: #a6e8f0;
+  background: rgba(4, 11, 19, 0.48);
+  font-size: 10px;
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+.pilot-token-details .pilot-token-legacy {
+  height: auto;
+  overflow: visible;
+  color: #cba66e;
+  line-height: 1.5;
+  text-overflow: clip;
+  white-space: normal;
 }
 .is-token-used { color: #52dfac; }
 .is-token-ready { color: #eab96a; }

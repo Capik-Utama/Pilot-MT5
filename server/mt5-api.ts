@@ -15,6 +15,7 @@ import { getDb, upsertUserProfile } from "./db";
 import { getSupabaseAdminClient } from "./_core/supabase";
 import { isValidPassword } from "./_core/password";
 import { sdk } from "./_core/sdk";
+import { decryptPilotToken, encryptPilotToken } from "./_core/token-vault";
 import {
   mt5Accounts,
   mt5Commands,
@@ -819,6 +820,7 @@ export function registerMt5ApiRoutes(app: Express) {
             id: mt5Accounts.id,
             label: mt5Accounts.label,
             tokenHint: mt5Accounts.tokenHint,
+            tokenCiphertext: mt5Accounts.tokenCiphertext,
             telemetryReceived: mt5Accounts.telemetryReceived,
             lastSeenAt: mt5Accounts.lastSeenAt,
             createdAt: mt5Accounts.createdAt,
@@ -832,6 +834,7 @@ export function registerMt5ApiRoutes(app: Express) {
             id: row.id,
             label: row.label,
             token_hint: row.tokenHint,
+            token: decryptPilotToken(row.tokenCiphertext),
             used: row.telemetryReceived || row.lastSeenAt !== null,
             online:
               row.lastSeenAt !== null &&
@@ -871,6 +874,7 @@ export function registerMt5ApiRoutes(app: Express) {
               label: `Token-${token.slice(-8)}`,
               tokenHash: hash(token),
               tokenHint: token.slice(-8),
+              tokenCiphertext: encryptPilotToken(token),
               eaMode: "manual" as const,
               running: false,
               intervalsConfigured: false,
@@ -891,6 +895,67 @@ export function registerMt5ApiRoutes(app: Express) {
             created_at: now,
           })),
         });
+      }
+      if (path === "/dashboard/tokens" && req.method === "DELETE") {
+        if (!requireOwner())
+          return fail(res, 403, "Only the owner can remove tokens.");
+        const ids = body(req)?.ids;
+        if (
+          !Array.isArray(ids) ||
+          ids.length < 1 ||
+          ids.length > 25 ||
+          ids.some(id => !asId(id)) ||
+          new Set(ids).size !== ids.length
+        )
+          return fail(res, 400, "Select 1–25 unique valid token IDs.");
+        const tokenIds = ids as string[];
+        const owned = await db
+          .select({ id: mt5Accounts.id })
+          .from(mt5Accounts)
+          .where(
+            and(
+              eq(mt5Accounts.ownerId, user.id),
+              inArray(mt5Accounts.id, tokenIds)
+            )
+          )
+          .limit(25);
+        if (owned.length !== tokenIds.length)
+          return fail(res, 404, "One or more selected tokens were not found.");
+        await db.transaction(async (tx: any) => {
+          await tx
+            .delete(mt5CommandEvents)
+            .where(
+              and(
+                eq(mt5CommandEvents.ownerId, user.id),
+                inArray(mt5CommandEvents.accountId, tokenIds)
+              )
+            );
+          await tx
+            .delete(mt5Commands)
+            .where(
+              and(
+                eq(mt5Commands.ownerId, user.id),
+                inArray(mt5Commands.accountId, tokenIds)
+              )
+            );
+          await tx
+            .delete(pilotUserAccountAccess)
+            .where(
+              and(
+                eq(pilotUserAccountAccess.ownerId, user.id),
+                inArray(pilotUserAccountAccess.accountId, tokenIds)
+              )
+            );
+          await tx
+            .delete(mt5Accounts)
+            .where(
+              and(
+                eq(mt5Accounts.ownerId, user.id),
+                inArray(mt5Accounts.id, tokenIds)
+              )
+            );
+        });
+        return json(res, 200, { ok: true, deleted: tokenIds.length });
       }
       if (path === "/dashboard/accounts" && req.method === "GET") {
         let allowed: string[] | null = null;

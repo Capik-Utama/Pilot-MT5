@@ -81,6 +81,7 @@ export const mt5Accounts = pgTable(
     label: varchar("label", { length: 80 }).notNull(),
     tokenHash: varchar("token_hash", { length: 64 }).notNull(),
     tokenHint: varchar("token_hint", { length: 8 }).notNull(),
+    tokenCiphertext: text("token_ciphertext"),
     brokerAccountName: varchar("broker_account_name", { length: 120 }),
     mt5Login: doublePrecision("mt5_login"),
     serverName: varchar("server_name", { length: 120 }),
