@@ -408,9 +408,7 @@ void CreateDashboard() {
    ObjectSetString(0, bgName, OBJPROP_TEXT, "");
    ObjectSetInteger(0, bgName, OBJPROP_BACK, false);
 
-   ObjectDelete(0, UIPrefix + "Header");
-   CreateUIButton("HeaderCentered", "*****Martiagle*****", 250, 15, 310, 34, clrBlack, clrLime, 18);
-   ObjectSetInteger(0, UIPrefix + "HeaderCentered", OBJPROP_BORDER_COLOR, clrDarkGray);
+   CreateUILabel("Header", "*****Martiagle*****", 240, 16, clrLime, 22, true);
 
    CreateUIButton("BtnManual", "MANUAL", 240, 50, 105, 22, (!isAutoTradingActive ? clrLime : clrGray), clrWhite, 11);
    CreateUIButton("BtnAuto", "AUTO", 115, 50, 105, 22, (isAutoTradingActive ? clrLime : clrGray), clrWhite, 11);

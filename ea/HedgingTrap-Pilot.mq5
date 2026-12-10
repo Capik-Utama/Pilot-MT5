@@ -1018,9 +1018,7 @@ void CreateDashboard()
       ObjectSetInteger(0, bgName, OBJPROP_BACK, false); 
    }
 
-   ObjectDelete(0, UIPrefix + "Header");
-   CreateUIButton("HeaderCentered", "****HedgingTrap****", 250, 15, 310, 34, clrBlack, clrLime, 18);
-   ObjectSetInteger(0, UIPrefix + "HeaderCentered", OBJPROP_BORDER_COLOR, clrDarkGray);
+   CreateUILabel("Header", "****HedgingTrap****", 240, 16, clrLime, 18, true);
 
    CreateUIButton("BtnManual", "MANUAL", 240, 50, 105, 22, (!isAutoTradingActive ? clrLime : clrGray), clrWhite, 12);
    CreateUIButton("BtnAuto", "AUTO", 115, 50, 105, 22, (isAutoTradingActive ? clrLime : clrGray), clrWhite, 12);
