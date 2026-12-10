@@ -1031,14 +1031,14 @@ void CreateDashboard()
    CreateUIButton("BtnIdr", "IDR", 160, 160, 68, 22, clrLime, clrWhite, 12);
    CreateUIButton("BtnCent", "CENT", 80, 160, 68, 22, clrGray, clrWhite, 12);
 
-   CreateUILabel("BasketSLSet", "Target SL: 0", 235, 206, clrYellow, 10, true);
-   CreateUILabel("MaxFloatDD", "Max Float/DD: 0", 235, 224, clrLightSkyBlue, 11, true);
-   CreateUILabel("PendingOrders", "Grid Virtual: 0 | Posisi: 0", 235, 242, clrDodgerBlue, 11, true);
-   CreateUILabel("Running", "Running: 0", 235, 260, clrLime, 12, true);
-   CreateUILabel("Profit", "Profit: 0", 235, 280, clrRed, 16, true);
-   CreateUILabel("Status", "Status: ACTIVE", 235, 300, clrWhite, 10, true);
+   CreateUILabel("BasketSLSet", "Target SL: 0", 235, 198, clrYellow, 10, true);
+   CreateUILabel("MaxFloatDD", "Max Float/DD: 0", 235, 214, clrLightSkyBlue, 11, true);
+   CreateUILabel("PendingOrders", "Grid Virtual: 0 | Posisi: 0", 235, 230, clrDodgerBlue, 11, true);
+   CreateUILabel("Running", "Running: 0", 235, 246, clrLime, 12, true);
+   CreateUILabel("Profit", "Profit: 0", 235, 266, clrRed, 16, true);
+   CreateUILabel("Status", "Status: ACTIVE", 235, 286, clrWhite, 10, true);
 
-   CreateUIButton("BtnReset", "RESET & RESTART GRID", 230, 320, 220, 24, clrBlue, clrWhite, 12);
+   CreateUIButton("BtnReset", "RESET & RESTART GRID", 230, 306, 220, 24, clrBlue, clrWhite, 12);
 
    UpdateCurrencyButtonsUI();
 }
