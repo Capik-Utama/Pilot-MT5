@@ -1,5 +1,5 @@
 //+------------------------------------------------------------------+
-//|                                        HedgingTrap.mq5           |
+//|                                     Hedging_By_Capik.mq5         |
 //|                                  Copyright 2026, Gemini AI Labs  |
 //+------------------------------------------------------------------+
 #property copyright "Copyright 2026"
@@ -31,7 +31,7 @@ input ulong    InpMagicNumber              = 888123;        // Magic Number
 input group "=== Distance & Lot Settings ==="
 input int      InpInitialPendingDistance = 250;              // Jarak Trigger Awal Virtual (poin)
 input double   InpStartLot               = 0.01;            // Lot Awal
-input double   InpLotMultiplier          = 1.2;             // Kelipatan lot Hedging
+input double   InpLotMultiplier          = 1.5;             // Kelipatan lot Hedging
 input int      InpHedgingDistance        = 500;             // Jarak Hedging Virtual (poin)
 
 input group "=== Trailing / SL+ Settings ==="
@@ -70,7 +70,7 @@ string         HTTradeComment = "HedgingTrap";
 ulong          HTMagicNumber = 888123;
 int            HTInitialPendingDistance = 250;
 double         HTStartLot = 0.01;
-double         HTLotMultiplier = 1.2;
+double         HTLotMultiplier = 1.5;
 int            HTHedgingDistance = 500;
 int            HTTrailingAwal = 1000;
 int            HTTrailingAwalLock = 250;
@@ -1018,9 +1018,7 @@ void CreateDashboard()
       ObjectSetInteger(0, bgName, OBJPROP_BACK, false); 
    }
 
-   ObjectDelete(0, UIPrefix + "Header");
-   CreateUIButton("HeaderCentered", "*HedgingTrap*", 250, 15, 310, 34, clrBlack, clrLime, 18);
-   ObjectSetInteger(0, UIPrefix + "HeaderCentered", OBJPROP_BORDER_COLOR, clrDarkGray);
+   CreateUILabel("Header", "****HedgingTrap****", 240, 16, clrLime, 18, true);
 
    CreateUIButton("BtnManual", "MANUAL", 240, 50, 105, 22, (!isAutoTradingActive ? clrLime : clrGray), clrWhite, 12);
    CreateUIButton("BtnAuto", "AUTO", 115, 50, 105, 22, (isAutoTradingActive ? clrLime : clrGray), clrWhite, 12);
