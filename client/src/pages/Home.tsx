@@ -30,6 +30,7 @@ import { toast } from "sonner";
 import { useAuth } from "@/_core/hooks/useAuth";
 import { getSessionAuthorizationHeaders } from "@/const";
 import { API_ORIGIN, apiUrl } from "@/lib/api";
+import { formatCurrency as currency } from "@/lib/format-currency";
 import { supabase } from "@/lib/supabase";
 import { useTheme } from "@/contexts/ThemeContext";
 import {
@@ -193,21 +194,6 @@ function finiteNumber(value: unknown): number | null {
         ? Number(value)
         : Number.NaN;
   return Number.isFinite(parsed) ? parsed : null;
-}
-function currency(
-  value: number,
-  accountCurrency: string,
-  mode: DisplayCurrency = "USD",
-  displayRate = 18000,
-  isCentAccount = false
-) {
-  const centsAccount = isCentAccount || /USC|IDC|CENT/i.test(accountCurrency);
-  const usdValue = centsAccount ? value / 100 : value;
-  if (mode === "CENT")
-    return `${new Intl.NumberFormat("id-ID", { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(usdValue * 100)} USC`;
-  if (mode === "IDR")
-    return `${new Intl.NumberFormat("id-ID", { maximumFractionDigits: 0 }).format(usdValue * displayRate)} IDR`;
-  return `${new Intl.NumberFormat("id-ID", { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(usdValue)} USD`;
 }
 function age(value: string | null) {
   if (!value) return "belum menerima heartbeat";
