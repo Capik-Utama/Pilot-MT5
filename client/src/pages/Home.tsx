@@ -2600,7 +2600,6 @@ ${serializedBody ?? ""}`).byteLength;
                       />
                       <div className="pilot-token-details">
                         <strong>{item.label}</strong>
-                        <small>•••• {item.token_hint}</small>
                         {item.token ? (
                           <>
                             <code>{item.token}</code>
