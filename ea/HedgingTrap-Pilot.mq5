@@ -115,6 +115,8 @@ void DeleteVirtualLines();
 void CloseAllAndReset();
 void ClosePositionsByDirection(ENUM_POSITION_TYPE posType);
 void ClosePositionBulk(ulong ticket); 
+bool PilotClosePositionsMatching(const int direction, const bool profitableOnly, string &result);
+bool PilotCloseProfitablePositions(string &result);
 string FormatCurrency(double amountBase);
 bool IsCentAccount();
 double GetTotalPositionsProfitInBase();
@@ -780,12 +782,44 @@ void OnChartEvent(const int id, const long &lparam, const double &dparam, const 
          if(!PilotTryEnableAuto(reason)) Print("MT5 Pilot: AUTO lokal ditolak. ", reason);
       }
       else if(sparam == UIPrefix + "BtnManual") { isAutoTradingActive = false; PilotModeSynced = true; }
+      else if(sparam == UIPrefix + "BtnSell")
+      {
+         string result = "";
+         PilotOpenMarketOrder(false, result);
+         Print("MT5 Pilot: ", result);
+      }
+      else if(sparam == UIPrefix + "BtnBuy")
+      {
+         string result = "";
+         PilotOpenMarketOrder(true, result);
+         Print("MT5 Pilot: ", result);
+      }
       else if(sparam == UIPrefix + "BtnUsd") CurrentCurrencyMode = 0;
       else if(sparam == UIPrefix + "BtnCent") CurrentCurrencyMode = 1;
       else if(sparam == UIPrefix + "BtnIdr") CurrentCurrencyMode = 2;
-      else if(sparam == UIPrefix + "BtnCloseAll") CloseAllAndReset();
-      else if(sparam == UIPrefix + "BtnCloseSell") ClosePositionsByDirection(POSITION_TYPE_SELL);
-      else if(sparam == UIPrefix + "BtnCloseBuy") ClosePositionsByDirection(POSITION_TYPE_BUY);
+      else if(sparam == UIPrefix + "BtnCloseAll") {
+         isAutoTradingActive = false;
+         PilotModeSynced = true;
+         CloseAllAndReset();
+      }
+      else if(sparam == UIPrefix + "BtnCloseProfit")
+      {
+         isAutoTradingActive = false;
+         PilotModeSynced = true;
+         string result = "";
+         PilotCloseProfitablePositions(result);
+         Print("MT5 Pilot: ", result);
+      }
+      else if(sparam == UIPrefix + "BtnCloseSell") {
+         isAutoTradingActive = false;
+         PilotModeSynced = true;
+         ClosePositionsByDirection(POSITION_TYPE_SELL);
+      }
+      else if(sparam == UIPrefix + "BtnCloseBuy") {
+         isAutoTradingActive = false;
+         PilotModeSynced = true;
+         ClosePositionsByDirection(POSITION_TYPE_BUY);
+      }
       else if(sparam == UIPrefix + "BtnReset") 
       {
          resetHistoryTime = TimeCurrent();
@@ -975,7 +1009,7 @@ void CreateDashboard()
       ObjectSetInteger(0, bgName, OBJPROP_XDISTANCE, 250); 
       ObjectSetInteger(0, bgName, OBJPROP_YDISTANCE, 15);  
       ObjectSetInteger(0, bgName, OBJPROP_XSIZE, 310);     
-      ObjectSetInteger(0, bgName, OBJPROP_YSIZE, 345); // Dikembalikan ke ukuran semula (tanpa tombol Auto Reset)
+      ObjectSetInteger(0, bgName, OBJPROP_YSIZE, 378);
       ObjectSetInteger(0, bgName, OBJPROP_BGCOLOR, clrBlack); 
       ObjectSetInteger(0, bgName, OBJPROP_COLOR, clrDarkGray); 
       ObjectSetInteger(0, bgName, OBJPROP_STATE, false);
@@ -989,26 +1023,30 @@ void CreateDashboard()
    CreateUIButton("BtnManual", "MANUAL", 240, 50, 105, 22, (!isAutoTradingActive ? clrLime : clrGray), clrWhite, 12);
    CreateUIButton("BtnAuto", "AUTO", 115, 50, 105, 22, (isAutoTradingActive ? clrLime : clrGray), clrWhite, 12);
 
-   CreateUIButton("BtnCloseSell", "Close Sell", 240, 76, 105, 25, C'150,0,0', clrWhite, 12);
-   CreateUIButton("BtnCloseBuy", "Close Buy", 115, 76, 105, 25, C'0,0,150', clrWhite, 12);
+   CreateUIButton("BtnSell", "SELL", 240, 76, 105, 25, C'150,0,0', clrWhite, 12);
+   CreateUIButton("BtnBuy", "BUY", 115, 76, 105, 25, C'0,0,150', clrWhite, 12);
 
-   CreateUIButton("BtnCloseAll", "CLOSE ALL & RESET", 240, 107, 230, 26, C'0,120,0', clrWhite, 12);
+   CreateUIButton("BtnCloseSell", "CLOSE SELL", 240, 107, 105, 25, C'150,0,0', clrWhite, 12);
+   CreateUIButton("BtnCloseBuy", "CLOSE BUY", 115, 107, 105, 25, C'0,0,150', clrWhite, 12);
 
-   CreateUIButton("BtnUsd", "USD", 240, 140, 68, 22, clrLime, clrBlack, 12);
-   CreateUIButton("BtnIdr", "IDR", 160, 140, 68, 22, clrGray, clrWhite, 12);
-   CreateUIButton("BtnCent", "CENT", 80, 140, 68, 22, clrGray, clrWhite, 12);
+   CreateUIButton("BtnCloseProfit", "CLOSE PROFI", 240, 138, 105, 26, C'0,120,0', clrWhite, 11);
+   CreateUIButton("BtnCloseAll", "CLOSE ALL", 115, 138, 105, 26, C'0,120,0', clrWhite, 12);
 
-   CreateUILabel("BasketSLSet", "SL: 0", 235, 170, clrOrange, 10, true);
-   CreateUILabel("TargetProfitSet", "Target Harian: 0", 235, 190, clrLime, 10, true);
-   CreateUILabel("PendingOrders", "Posisi Aktiv: 0", 235, 210, clrWhite, 10, true);
-   CreateUILabel("MaxFloat", "Max DD: 0", 235, 230, clrDeepSkyBlue, 11, true);
-   CreateUILabel("Running", "Running: 0", 235, 250, clrLime, 11, true);
-   CreateUILabel("Profit", "Profit: 0", 235, 270, clrLime, 12, true);
+   CreateUIButton("BtnUsd", "USD", 240, 170, 68, 22, clrLime, clrBlack, 12);
+   CreateUIButton("BtnIdr", "IDR", 160, 170, 68, 22, clrGray, clrWhite, 12);
+   CreateUIButton("BtnCent", "CENT", 80, 170, 68, 22, clrGray, clrWhite, 12);
+
+   CreateUILabel("BasketSLSet", "SL: 0", 235, 200, clrOrange, 10, true);
+   CreateUILabel("TargetProfitSet", "Target Harian: 0", 235, 220, clrLime, 10, true);
+   CreateUILabel("PendingOrders", "Posisi Aktiv: 0", 235, 240, clrWhite, 10, true);
+   CreateUILabel("MaxFloat", "Max DD: 0", 235, 260, clrDeepSkyBlue, 11, true);
+   CreateUILabel("Running", "Running: 0", 235, 280, clrLime, 11, true);
+   CreateUILabel("Profit", "Profit: 0", 235, 300, clrLime, 12, true);
    
    // Label Status (Warna Putih)
-   CreateUILabel("StatusText", "Status: Running", 235, 292, clrWhite, 11, true);
+   CreateUILabel("StatusText", "Status: Running", 235, 322, clrWhite, 11, true);
 
-   CreateUIButton("BtnReset", "RESET HISTORY PROFIT", 235, 320, 220, 24, clrBlue, clrWhite, 12);
+   CreateUIButton("BtnReset", "RESET HISTORY PROFIT", 235, 350, 220, 24, clrBlue, clrWhite, 12);
 
    UpdateCurrencyButtonsUI();
 }
@@ -1373,6 +1411,16 @@ bool PilotOpenMarketOrder(const bool isBuy, string &result)
 
 bool PilotClosePositions(const int direction, string &result)
 {
+   return PilotClosePositionsMatching(direction, false, result);
+}
+
+bool PilotCloseProfitablePositions(string &result)
+{
+   return PilotClosePositionsMatching(-1, true, result);
+}
+
+bool PilotClosePositionsMatching(const int direction, const bool profitableOnly, string &result)
+{
    int closed = 0;
    int failures = 0;
    trade.SetAsyncMode(false);
@@ -1382,6 +1430,7 @@ bool PilotClosePositions(const int direction, string &result)
       if(PositionGetString(POSITION_SYMBOL) != _Symbol || (ulong)PositionGetInteger(POSITION_MAGIC) != HTMagicNumber) continue;
       long type = PositionGetInteger(POSITION_TYPE);
       if(direction >= 0 && type != direction) continue;
+      if(profitableOnly && PositionGetDouble(POSITION_PROFIT) + PositionGetDouble(POSITION_SWAP) <= 0.0) continue;
       bool sent = trade.PositionClose(ticket);
       uint code = trade.ResultRetcode();
       if(sent && code == TRADE_RETCODE_DONE) closed++;
@@ -1390,12 +1439,15 @@ bool PilotClosePositions(const int direction, string &result)
          PrintFormat("MT5 Pilot: close ticket %I64u gagal: %u %s", ticket, code, trade.ResultRetcodeDescription());
       }
    }
-   virtualBuyTriggerPrice = 0.0;
-   virtualSellTriggerPrice = 0.0;
-   virtualHedgingTriggerPrice = 0.0;
-   virtualTrailingLockPrice = 0.0;
-   DeleteVirtualLines();
-   result = StringFormat("Posisi ditutup: %d; gagal: %d.", closed, failures);
+   if(!profitableOnly) {
+      virtualBuyTriggerPrice = 0.0;
+      virtualSellTriggerPrice = 0.0;
+      virtualHedgingTriggerPrice = 0.0;
+      virtualTrailingLockPrice = 0.0;
+      DeleteVirtualLines();
+   }
+   result = profitableOnly ? StringFormat("Posisi profit ditutup: %d; gagal: %d.", closed, failures) :
+      StringFormat("Posisi ditutup: %d; gagal: %d.", closed, failures);
    return failures == 0;
 }
 
@@ -1526,11 +1578,11 @@ void PilotPollCommands()
       result = success ? "Mode Auto aktif." : "Mode Auto ditolak: " + reason;
    } else if(action == "buy" || action == "sell") {
       success = PilotOpenMarketOrder(action == "buy", result);
-   } else if(action == "close_buy" || action == "close_sell" || action == "close_all") {
+   } else if(action == "close_buy" || action == "close_sell" || action == "close_all" || action == "close_profit") {
       isAutoTradingActive = false;
       PilotModeSynced = true;
       int direction = action == "close_buy" ? POSITION_TYPE_BUY : (action == "close_sell" ? POSITION_TYPE_SELL : -1);
-      success = PilotClosePositions(direction, result);
+      success = action == "close_profit" ? PilotCloseProfitablePositions(result) : PilotClosePositions(direction, result);
    } else if(action == "reset") {
       resetHistoryTime = TimeCurrent();
       maxDrawdownToday = 0.0;

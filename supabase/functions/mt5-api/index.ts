@@ -16,7 +16,7 @@ const corsHeaders = {
 };
 const ONLINE_WINDOW_MS = 20_000;
 const COMMAND_TTL_MS = 45_000;
-const actions = new Set(["auto", "manual", "buy", "sell", "close_buy", "close_sell", "close_all", "reset"]);
+const actions = new Set(["auto", "manual", "buy", "sell", "close_buy", "close_sell", "close_profit", "close_all", "reset"]);
 const configKeys = new Set(["ModePerdagangan", "MataUangTampilan", "KursUSD_IDR", "MagicBeli", "MagicJual", "LotAwal", "PenggandaLot", "LotMaksimal", "LangkahLayer", "JarakGrid", "JarakTrailingPending", "JenisBatasRugi", "BatasKerugian", "JedaSetelahSLMenit", "TargetHarian", "SetelahTargetTercapai", "ModeTrailing", "MulaiTrailingPoin", "KunciProfitPoin", "LangkahTrailingPoin"]);
 
 function validConfig(value: unknown): value is Json {
@@ -620,7 +620,7 @@ async function handleEa(req: Request, path: string) {
     const now = new Date().toISOString();
     const persistedMode = status === "succeeded" && command.action === "auto"
       ? "auto"
-      : ["manual", "close_buy", "close_sell", "close_all"].includes(command.action) && (status === "succeeded" || status === "failed")
+      : ["manual", "close_buy", "close_sell", "close_profit", "close_all"].includes(command.action) && (status === "succeeded" || status === "failed")
         ? "manual"
         : null;
     if (persistedMode) {

@@ -3413,6 +3413,10 @@ p {
   background: #283475;
   border-color: #5365bf;
 }
+.pilot-panel-buttons .close-profit {
+  background: #00a800;
+  border-color: #45ff15;
+}
 .pilot-panel-buttons .close-all {
   width: 100%;
   background: #00a800;

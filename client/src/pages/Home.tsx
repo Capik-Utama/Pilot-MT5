@@ -46,6 +46,7 @@ type Action =
   | "sell"
   | "close_buy"
   | "close_sell"
+  | "close_profit"
   | "close_all"
   | "reset";
 type EaConfigValue = number | string | "";
@@ -182,6 +183,7 @@ const actionLabel: Record<Action, string> = {
   sell: "SELL",
   close_buy: "Close Buy",
   close_sell: "Close Sell",
+  close_profit: "Close Profit",
   close_all: "Close All",
   reset: "Reset All",
 };
@@ -2051,7 +2053,7 @@ ${serializedBody ?? ""}`).byteLength;
                               void sendAction(account, "close_sell")
                             }
                           >
-                            CLOSE
+                            CLOSE SELL
                           </button>
                           <button
                             className="close-buy"
@@ -2060,16 +2062,29 @@ ${serializedBody ?? ""}`).byteLength;
                               void sendAction(account, "close_buy")
                             }
                           >
-                            CLOSE
+                            CLOSE BUY
                           </button>
                         </div>
-                        <button
-                          className="close-all"
-                          disabled={disabled}
-                          onClick={() => void sendAction(account, "close_all")}
-                        >
-                          CLOSE ALL
-                        </button>
+                        <div className="pilot-button-row">
+                          <button
+                            className="close-profit"
+                            disabled={disabled}
+                            onClick={() =>
+                              void sendAction(account, "close_profit")
+                            }
+                          >
+                            CLOSE PROFI
+                          </button>
+                          <button
+                            className="close-all"
+                            disabled={disabled}
+                            onClick={() =>
+                              void sendAction(account, "close_all")
+                            }
+                          >
+                            CLOSE ALL
+                          </button>
+                        </div>
                         <div
                           className="pilot-currency-row"
                           aria-label="Mata uang tampilan"

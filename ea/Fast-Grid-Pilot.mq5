@@ -141,6 +141,7 @@ string PilotJsonString(const string json, const string key);
 double PilotFloatingProfit();
 double PilotDailyProfit();
 bool PilotCloseMagic(const int magic, int &closedCount, string &details);
+bool PilotCloseProfit(int &closedCount, int &failureCount, string &details);
 double PilotJsonNumber(const string json, const string key, const double fallback);
 bool PilotJsonBool(const string json, const string key, const bool fallback);
 string PilotJsonObject(const string json, const string key);
@@ -347,35 +348,35 @@ void CreateUIButton(string name, string text, int x, int y, int xSize, int ySize
    string fullName = UIPrefix + name;
    if(ObjectFind(0, fullName) < 0) {
       ObjectCreate(0, fullName, OBJ_BUTTON, 0, 0, 0);
-      ObjectSetInteger(0, fullName, OBJPROP_CORNER, CORNER_RIGHT_UPPER);
-      ObjectSetInteger(0, fullName, OBJPROP_XDISTANCE, x);
-      ObjectSetInteger(0, fullName, OBJPROP_YDISTANCE, y);
-      ObjectSetInteger(0, fullName, OBJPROP_XSIZE, xSize);
-      ObjectSetInteger(0, fullName, OBJPROP_YSIZE, ySize);
-      ObjectSetString(0, fullName, OBJPROP_TEXT, text);
-      ObjectSetInteger(0, fullName, OBJPROP_BGCOLOR, bgColor);
-      ObjectSetInteger(0, fullName, OBJPROP_COLOR, txtColor);
-      ObjectSetInteger(0, fullName, OBJPROP_FONTSIZE, fontSize);
-      ObjectSetString(0, fullName, OBJPROP_FONT, "Arial Bold");
-      ObjectSetInteger(0, fullName, OBJPROP_BACK, false);
-      ObjectSetInteger(0, fullName, OBJPROP_SELECTABLE, false);
    }
+   ObjectSetInteger(0, fullName, OBJPROP_CORNER, CORNER_RIGHT_UPPER);
+   ObjectSetInteger(0, fullName, OBJPROP_XDISTANCE, x);
+   ObjectSetInteger(0, fullName, OBJPROP_YDISTANCE, y);
+   ObjectSetInteger(0, fullName, OBJPROP_XSIZE, xSize);
+   ObjectSetInteger(0, fullName, OBJPROP_YSIZE, ySize);
+   ObjectSetString(0, fullName, OBJPROP_TEXT, text);
+   ObjectSetInteger(0, fullName, OBJPROP_BGCOLOR, bgColor);
+   ObjectSetInteger(0, fullName, OBJPROP_COLOR, txtColor);
+   ObjectSetInteger(0, fullName, OBJPROP_FONTSIZE, fontSize);
+   ObjectSetString(0, fullName, OBJPROP_FONT, "Arial Bold");
+   ObjectSetInteger(0, fullName, OBJPROP_BACK, false);
+   ObjectSetInteger(0, fullName, OBJPROP_SELECTABLE, false);
 }
 
 void CreateUILabel(string name, string text, int x, int y, color txtColor, int fontSize=10, bool bold=false) {
    string fullName = UIPrefix + name;
    if(ObjectFind(0, fullName) < 0) {
       ObjectCreate(0, fullName, OBJ_LABEL, 0, 0, 0);
-      ObjectSetInteger(0, fullName, OBJPROP_CORNER, CORNER_RIGHT_UPPER);
-      ObjectSetInteger(0, fullName, OBJPROP_XDISTANCE, x);
-      ObjectSetInteger(0, fullName, OBJPROP_YDISTANCE, y);
-      ObjectSetString(0, fullName, OBJPROP_TEXT, text);
-      ObjectSetInteger(0, fullName, OBJPROP_COLOR, txtColor);
-      ObjectSetInteger(0, fullName, OBJPROP_FONTSIZE, fontSize);
-      ObjectSetString(0, fullName, OBJPROP_FONT, bold ? "Arial Bold" : "Arial");
-      ObjectSetInteger(0, fullName, OBJPROP_BACK, false);
-      ObjectSetInteger(0, fullName, OBJPROP_SELECTABLE, false);
    }
+   ObjectSetInteger(0, fullName, OBJPROP_CORNER, CORNER_RIGHT_UPPER);
+   ObjectSetInteger(0, fullName, OBJPROP_XDISTANCE, x);
+   ObjectSetInteger(0, fullName, OBJPROP_YDISTANCE, y);
+   ObjectSetString(0, fullName, OBJPROP_TEXT, text);
+   ObjectSetInteger(0, fullName, OBJPROP_COLOR, txtColor);
+   ObjectSetInteger(0, fullName, OBJPROP_FONTSIZE, fontSize);
+   ObjectSetString(0, fullName, OBJPROP_FONT, bold ? "Arial Bold" : "Arial");
+   ObjectSetInteger(0, fullName, OBJPROP_BACK, false);
+   ObjectSetInteger(0, fullName, OBJPROP_SELECTABLE, false);
 }
 
 void UpdateCurrencyButtonsUI() {
@@ -394,18 +395,18 @@ void CreateDashboard() {
 
    if(ObjectFind(0, bgName) < 0) {
       ObjectCreate(0, bgName, OBJ_BUTTON, 0, 0, 0);
-      ObjectSetInteger(0, bgName, OBJPROP_CORNER, CORNER_RIGHT_UPPER);
-      ObjectSetInteger(0, bgName, OBJPROP_XDISTANCE, 250);
-      ObjectSetInteger(0, bgName, OBJPROP_YDISTANCE, 15);
-      ObjectSetInteger(0, bgName, OBJPROP_XSIZE, 310);
-      ObjectSetInteger(0, bgName, OBJPROP_YSIZE, 372);
-      ObjectSetInteger(0, bgName, OBJPROP_BGCOLOR, clrBlack);
-      ObjectSetInteger(0, bgName, OBJPROP_COLOR, clrDarkGray);
-      ObjectSetInteger(0, bgName, OBJPROP_STATE, false);
-      ObjectSetInteger(0, bgName, OBJPROP_SELECTABLE, false);
-      ObjectSetString(0, bgName, OBJPROP_TEXT, "");
-      ObjectSetInteger(0, bgName, OBJPROP_BACK, false);
    }
+   ObjectSetInteger(0, bgName, OBJPROP_CORNER, CORNER_RIGHT_UPPER);
+   ObjectSetInteger(0, bgName, OBJPROP_XDISTANCE, 250);
+   ObjectSetInteger(0, bgName, OBJPROP_YDISTANCE, 15);
+   ObjectSetInteger(0, bgName, OBJPROP_XSIZE, 310);
+   ObjectSetInteger(0, bgName, OBJPROP_YSIZE, 372);
+   ObjectSetInteger(0, bgName, OBJPROP_BGCOLOR, clrBlack);
+   ObjectSetInteger(0, bgName, OBJPROP_COLOR, clrDarkGray);
+   ObjectSetInteger(0, bgName, OBJPROP_STATE, false);
+   ObjectSetInteger(0, bgName, OBJPROP_SELECTABLE, false);
+   ObjectSetString(0, bgName, OBJPROP_TEXT, "");
+   ObjectSetInteger(0, bgName, OBJPROP_BACK, false);
 
    CreateUILabel("Header", "*Grid_By_Capik*", 240, 16, clrLime, 22, true);
 
@@ -415,10 +416,11 @@ void CreateDashboard() {
    CreateUIButton("BtnSell", "SELL", 240, 76, 105, 25, clrRed, clrWhite, 12);
    CreateUIButton("BtnBuy", "BUY", 115, 76, 105, 25, clrBlue, clrWhite, 12);
 
-   CreateUIButton("BtnCloseSell", "Close Sell", 240, 104, 105, 22, C'150,0,0', clrWhite, 12);
-   CreateUIButton("BtnCloseBuy", "Close Buy", 115, 104, 105, 22, C'0,0,150', clrWhite, 12);
+   CreateUIButton("BtnCloseSell", "CLOSE SELL", 240, 104, 105, 22, C'150,0,0', clrWhite, 10);
+   CreateUIButton("BtnCloseBuy", "CLOSE BUY", 115, 104, 105, 22, C'0,0,150', clrWhite, 10);
 
-   CreateUIButton("BtnCloseAll", "CLOSE ALL", 240, 130, 230, 26, C'0,120,0', clrWhite, 12);
+   CreateUIButton("BtnCloseProfit", "CLOSE PROFI", 240, 130, 105, 26, C'0,120,0', clrWhite, 10);
+   CreateUIButton("BtnCloseAll", "CLOSE ALL", 115, 130, 105, 26, C'0,120,0', clrWhite, 12);
 
    CreateUIButton("BtnUsd", "USD", 240, 160, 68, 22, clrLime, clrBlack, 12);
    CreateUIButton("BtnIdr", "IDR", 160, 160, 68, 22, clrGray, clrWhite, 12);
@@ -545,14 +547,30 @@ void OnChartEvent(const int id, const long &lparam, const double &dparam, const 
          }
       }
       else if(sparam == UIPrefix + "BtnCloseAll") {
+         isAutoTradingActive = false;
+         PilotModeSynced = true;
          BulkCloseAll();
          ObjectSetInteger(0, UIPrefix + "BtnCloseAll", OBJPROP_STATE, false);
       }
+      else if(sparam == UIPrefix + "BtnCloseProfit") {
+         isAutoTradingActive = false;
+         PilotModeSynced = true;
+         int closedCount = 0, failureCount = 0;
+         string details = "";
+         bool success = PilotCloseProfit(closedCount, failureCount, details);
+         Print("Fast-Grid: ", details);
+         if(!success) Print("Fast-Grid: CLOSE PROFIT selesai dengan kegagalan; periksa log tiket.");
+         ObjectSetInteger(0, UIPrefix + "BtnCloseProfit", OBJPROP_STATE, false);
+      }
       else if(sparam == UIPrefix + "BtnCloseBuy") {
+         isAutoTradingActive = false;
+         PilotModeSynced = true;
          BulkCloseDirection(MagicBeli);
          ObjectSetInteger(0, UIPrefix + "BtnCloseBuy", OBJPROP_STATE, false);
       }
       else if(sparam == UIPrefix + "BtnCloseSell") {
+         isAutoTradingActive = false;
+         PilotModeSynced = true;
          BulkCloseDirection(MagicJual);
          ObjectSetInteger(0, UIPrefix + "BtnCloseSell", OBJPROP_STATE, false);
       }
@@ -962,6 +980,32 @@ bool PilotCloseMagic(const int magic, int &closedCount, string &details) {
    return failures == 0;
 }
 
+bool PilotCloseProfit(int &closedCount, int &failureCount, string &details) {
+   closedCount = 0;
+   failureCount = 0;
+   trade.SetAsyncMode(false);
+   for(int i = PositionsTotal() - 1; i >= 0; i--) {
+      ulong ticket = PositionGetTicket(i);
+      if(ticket == 0 || !PositionSelectByTicket(ticket)) continue;
+      if(PositionGetString(POSITION_SYMBOL) != _Symbol) continue;
+      int magic = (int)PositionGetInteger(POSITION_MAGIC);
+      if(magic != MagicBeli && magic != MagicJual) continue;
+      double netFloating = PositionGetDouble(POSITION_PROFIT) + PositionGetDouble(POSITION_SWAP);
+      if(netFloating <= 0.0) continue;
+
+      bool sent = trade.PositionClose(ticket);
+      uint retcode = trade.ResultRetcode();
+      if(sent && retcode == TRADE_RETCODE_DONE)
+         closedCount++;
+      else {
+         failureCount++;
+         PrintFormat("MT5 Pilot: close-profit ticket %I64u gagal: %u %s", ticket, retcode, trade.ResultRetcodeDescription());
+      }
+   }
+   details = StringFormat("Posisi profit ditutup: %d; gagal: %d.", closedCount, failureCount);
+   return failureCount == 0;
+}
+
 int PilotNormalizeTelemetryInterval(const int value) {
    if(value == 500 || value == 1000 || value == 2000) return value;
    return 1000;
@@ -1028,7 +1072,7 @@ void PilotPollCommands() {
    string commandId = PilotJsonString(response, "commandId");
    string action = PilotJsonString(response, "action");
    string payload = PilotJsonObject(response, "payload");
-   bool pendingModeOverride = commandId != "" && (action == "auto" || action == "manual" || action == "close_buy" || action == "close_sell" || action == "close_all");
+   bool pendingModeOverride = commandId != "" && (action == "auto" || action == "manual" || action == "close_buy" || action == "close_sell" || action == "close_all" || action == "close_profit");
    if(!PilotModeSynced && !pendingModeOverride) {
       string serverMode = PilotJsonString(response, "eaMode");
       if(serverMode != "auto" && serverMode != "manual") return;
@@ -1090,13 +1134,17 @@ void PilotPollCommands() {
       if(isAutoTradingActive) CheckInitialEntry();
       success = true;
       result = "Statistik harian dan state trailing direset.";
-   } else if(action == "close_buy" || action == "close_sell" || action == "close_all") {
+   } else if(action == "close_buy" || action == "close_sell" || action == "close_all" || action == "close_profit") {
       isAutoTradingActive = false;
       PilotModeSynced = true;
       int closedBuy = 0, closedSell = 0;
       string detailBuy = "", detailSell = "";
       if(action == "close_buy") success = PilotCloseMagic(MagicBeli, closedBuy, result);
       else if(action == "close_sell") success = PilotCloseMagic(MagicJual, closedSell, result);
+      else if(action == "close_profit") {
+         int failureCount = 0;
+         success = PilotCloseProfit(closedBuy, failureCount, result);
+      }
       else {
          bool buyOk = PilotCloseMagic(MagicBeli, closedBuy, detailBuy);
          bool sellOk = PilotCloseMagic(MagicJual, closedSell, detailSell);

@@ -690,7 +690,7 @@ void OnTick()
    double ask = SymbolInfoDouble(_Symbol, SYMBOL_ASK);
    
    // Pengecekan pemicu Virtual Grid Internal
-   if(ask > 0 && bid > 0)
+   if(isAutoTradingActive && ask > 0 && bid > 0)
    {
       int totalLevels = ArraySize(gridLevels);
       for(int i = 0; i < totalLevels; i++)
@@ -856,6 +856,47 @@ void ClosePositionsByDirection(ENUM_POSITION_TYPE posType)
    }
 }
 
+bool CloseProfitablePositions(string &result)
+{
+   int eligible = 0;
+   int closed = 0;
+   int failed = 0;
+   string failures = "";
+
+   // Inspect live positions at invocation; synchronous PositionClose retcodes
+   // confirm each result and leave any failures available for normal management.
+   for(int i = PositionsTotal() - 1; i >= 0; i--)
+   {
+      ulong ticket = PositionGetTicket(i);
+      if(ticket == 0 || !IsManagedBreakTrendPositionSelected()) continue;
+      double netProfit = PositionGetDouble(POSITION_PROFIT) + PositionGetDouble(POSITION_SWAP);
+      if(netProfit <= 0.0) continue;
+
+      eligible++;
+      ResetLastError();
+      bool sent = trade.PositionClose(ticket);
+      uint retcode = trade.ResultRetcode();
+      if(sent && retcode == TRADE_RETCODE_DONE)
+      {
+         closed++;
+      }
+      else
+      {
+         failed++;
+         string detail = StringFormat("ticket %I64u: retcode %u (%s), error %d",
+                                      ticket, retcode, trade.ResultRetcodeDescription(), GetLastError());
+         if(retcode == TRADE_RETCODE_DONE_PARTIAL)
+            detail += " [partial close; position may remain]";
+         if(failures != "") failures += "; ";
+         failures += detail;
+      }
+   }
+
+   result = StringFormat("CLOSE PROFIT: %d eligible, %d fully closed, %d failed", eligible, closed, failed);
+   if(failures != "") result += ". Failures: " + failures;
+   return (failed == 0);
+}
+
 //+------------------------------------------------------------------+
 //| GRID PLACEMENT (INTERNAL MEMORY GRID)                            |
 //+------------------------------------------------------------------+
@@ -923,38 +964,34 @@ void PlaceInitialGrid()
 void CreateUIButton(string name, string text, int x, int y, int xSize, int ySize, color bgColor, color txtColor=clrWhite, int fontSize=9)
 {
    string fullName = UIPrefix + name;
-   if(ObjectFind(0, fullName) < 0) {
-      ObjectCreate(0, fullName, OBJ_BUTTON, 0, 0, 0);
-      ObjectSetInteger(0, fullName, OBJPROP_CORNER, CORNER_RIGHT_UPPER);
-      ObjectSetInteger(0, fullName, OBJPROP_XDISTANCE, x);
-      ObjectSetInteger(0, fullName, OBJPROP_YDISTANCE, y);
-      ObjectSetInteger(0, fullName, OBJPROP_XSIZE, xSize);
-      ObjectSetInteger(0, fullName, OBJPROP_YSIZE, ySize);
-      ObjectSetString(0, fullName, OBJPROP_TEXT, text);
-      ObjectSetInteger(0, fullName, OBJPROP_BGCOLOR, bgColor);
-      ObjectSetInteger(0, fullName, OBJPROP_COLOR, txtColor);
-      ObjectSetInteger(0, fullName, OBJPROP_FONTSIZE, fontSize);
-      ObjectSetString(0, fullName, OBJPROP_FONT, "Arial Bold");
-      ObjectSetInteger(0, fullName, OBJPROP_BACK, false);
-      ObjectSetInteger(0, fullName, OBJPROP_SELECTABLE, false);
-   }
+   if(ObjectFind(0, fullName) < 0) ObjectCreate(0, fullName, OBJ_BUTTON, 0, 0, 0);
+   ObjectSetInteger(0, fullName, OBJPROP_CORNER, CORNER_RIGHT_UPPER);
+   ObjectSetInteger(0, fullName, OBJPROP_XDISTANCE, x);
+   ObjectSetInteger(0, fullName, OBJPROP_YDISTANCE, y);
+   ObjectSetInteger(0, fullName, OBJPROP_XSIZE, xSize);
+   ObjectSetInteger(0, fullName, OBJPROP_YSIZE, ySize);
+   ObjectSetString(0, fullName, OBJPROP_TEXT, text);
+   ObjectSetInteger(0, fullName, OBJPROP_BGCOLOR, bgColor);
+   ObjectSetInteger(0, fullName, OBJPROP_COLOR, txtColor);
+   ObjectSetInteger(0, fullName, OBJPROP_FONTSIZE, fontSize);
+   ObjectSetString(0, fullName, OBJPROP_FONT, "Arial Bold");
+   ObjectSetInteger(0, fullName, OBJPROP_BACK, false);
+   ObjectSetInteger(0, fullName, OBJPROP_SELECTABLE, false);
 }
 
 void CreateUILabel(string name, string text, int x, int y, color txtColor, int fontSize=10, bool bold=false)
 {
    string fullName = UIPrefix + name;
-   if(ObjectFind(0, fullName) < 0) {
-      ObjectCreate(0, fullName, OBJ_LABEL, 0, 0, 0);
-      ObjectSetInteger(0, fullName, OBJPROP_CORNER, CORNER_RIGHT_UPPER);
-      ObjectSetInteger(0, fullName, OBJPROP_XDISTANCE, x);
-      ObjectSetInteger(0, fullName, OBJPROP_YDISTANCE, y);
-      ObjectSetString(0, fullName, OBJPROP_TEXT, text);
-      ObjectSetInteger(0, fullName, OBJPROP_COLOR, txtColor);
-      ObjectSetInteger(0, fullName, OBJPROP_FONTSIZE, fontSize);
-      ObjectSetString(0, fullName, OBJPROP_FONT, bold ? "Arial Bold" : "Arial");
-      ObjectSetInteger(0, fullName, OBJPROP_BACK, false);
-      ObjectSetInteger(0, fullName, OBJPROP_SELECTABLE, false);
-   }
+   if(ObjectFind(0, fullName) < 0) ObjectCreate(0, fullName, OBJ_LABEL, 0, 0, 0);
+   ObjectSetInteger(0, fullName, OBJPROP_CORNER, CORNER_RIGHT_UPPER);
+   ObjectSetInteger(0, fullName, OBJPROP_XDISTANCE, x);
+   ObjectSetInteger(0, fullName, OBJPROP_YDISTANCE, y);
+   ObjectSetString(0, fullName, OBJPROP_TEXT, text);
+   ObjectSetInteger(0, fullName, OBJPROP_COLOR, txtColor);
+   ObjectSetInteger(0, fullName, OBJPROP_FONTSIZE, fontSize);
+   ObjectSetString(0, fullName, OBJPROP_FONT, bold ? "Arial Bold" : "Arial");
+   ObjectSetInteger(0, fullName, OBJPROP_BACK, false);
+   ObjectSetInteger(0, fullName, OBJPROP_SELECTABLE, false);
 }
 
 void UpdateCurrencyButtonsUI()
@@ -973,47 +1010,49 @@ void CreateDashboard()
 {
    string bgName = UIPrefix + "BgPanel";
    
-   if(ObjectFind(0, bgName) < 0) {
-      ObjectCreate(0, bgName, OBJ_BUTTON, 0, 0, 0);
-      ObjectSetInteger(0, bgName, OBJPROP_CORNER, CORNER_RIGHT_UPPER);
-      ObjectSetInteger(0, bgName, OBJPROP_XDISTANCE, 250); 
-      ObjectSetInteger(0, bgName, OBJPROP_YDISTANCE, 15);  
-      ObjectSetInteger(0, bgName, OBJPROP_XSIZE, 310);     
-      ObjectSetInteger(0, bgName, OBJPROP_YSIZE, 335);
-      ObjectSetInteger(0, bgName, OBJPROP_BGCOLOR, clrBlack); 
-      ObjectSetInteger(0, bgName, OBJPROP_COLOR, clrDarkGray); 
-      ObjectSetInteger(0, bgName, OBJPROP_STATE, false);
-      ObjectSetInteger(0, bgName, OBJPROP_SELECTABLE, false);
-      ObjectSetString(0, bgName, OBJPROP_TEXT, ""); 
-      ObjectSetInteger(0, bgName, OBJPROP_BACK, false); 
-   }
+   if(ObjectFind(0, bgName) < 0) ObjectCreate(0, bgName, OBJ_BUTTON, 0, 0, 0);
+   ObjectSetInteger(0, bgName, OBJPROP_CORNER, CORNER_RIGHT_UPPER);
+   ObjectSetInteger(0, bgName, OBJPROP_XDISTANCE, 250);
+   ObjectSetInteger(0, bgName, OBJPROP_YDISTANCE, 15);
+   ObjectSetInteger(0, bgName, OBJPROP_XSIZE, 310);
+   ObjectSetInteger(0, bgName, OBJPROP_YSIZE, 375);
+   ObjectSetInteger(0, bgName, OBJPROP_BGCOLOR, clrBlack);
+   ObjectSetInteger(0, bgName, OBJPROP_COLOR, clrDarkGray);
+   ObjectSetInteger(0, bgName, OBJPROP_STATE, false);
+   ObjectSetInteger(0, bgName, OBJPROP_SELECTABLE, false);
+   ObjectSetString(0, bgName, OBJPROP_TEXT, "");
+   ObjectSetInteger(0, bgName, OBJPROP_BACK, false);
 
    CreateUILabel("Header", "*Trend_By_Capik*", 240, 16, clrLime, 20, true);
 
    CreateUIButton("BtnManual", "MANUAL", 240, 50, 105, 22, (!isAutoTradingActive ? clrGray : clrGray), clrWhite, 11);
    CreateUIButton("BtnAuto", "AUTO", 115, 50, 105, 22, (isAutoTradingActive ? clrLime : clrGray), clrWhite, 11);
 
-   CreateUIButton("BtnClosePending", "CLOSE PENDING", 240, 76, 105, 25, clrRed, clrWhite, 10);
-   CreateUIButton("BtnPlaceGrid", "PLACE GRID", 115, 76, 105, 25, clrBlue, clrWhite, 10);
+   CreateUIButton("BtnSell", "SELL", 240, 76, 105, 25, clrRed, clrWhite, 10);
+   CreateUIButton("BtnBuy", "BUY", 115, 76, 105, 25, clrBlue, clrWhite, 10);
 
-   CreateUIButton("BtnCloseSell", "Close Sell", 240, 104, 105, 22, C'128,0,0', clrWhite, 12);
-   CreateUIButton("BtnCloseBuy", "Close Buy", 115, 104, 105, 22, C'0,0,128', clrWhite, 12);
+   CreateUIButton("BtnCloseSell", "CLOSE SELL", 240, 104, 105, 22, C'128,0,0', clrWhite, 10);
+   CreateUIButton("BtnCloseBuy", "CLOSE BUY", 115, 104, 105, 22, C'0,0,128', clrWhite, 10);
 
-   CreateUIButton("BtnCloseAll", "CLOSE ALL", 240, 130, 230, 26, C'0,115,0', clrWhite, 12);
+   CreateUIButton("BtnCloseProfit", "CLOSE PROFI", 240, 130, 105, 26, C'0,115,0', clrWhite, 10);
+   CreateUIButton("BtnCloseAll", "CLOSE ALL", 115, 130, 105, 26, C'0,115,0', clrWhite, 10);
 
    CreateUIButton("BtnUsd", "USD", 240, 160, 68, 22, clrGray, clrWhite, 12);
    CreateUIButton("BtnIdr", "IDR", 160, 160, 68, 22, clrLime, clrWhite, 12);
    CreateUIButton("BtnCent", "CENT", 80, 160, 68, 22, clrGray, clrWhite, 12);
 
-   CreateUILabel("MinBalance", "Saldo Minimal: 0", 235, 188, clrDodgerBlue, 10, true);
-   CreateUILabel("BasketSLSet", "Target SL: 0", 235, 206, clrYellow, 10, true);
-   CreateUILabel("MaxFloatDD", "Max Float/DD: 0", 235, 224, clrLightSkyBlue, 11, true);
-   CreateUILabel("PendingOrders", "Grid Virtual: 0 | Posisi: 0", 235, 242, clrDodgerBlue, 11, true);
-   CreateUILabel("Running", "Running: 0", 235, 260, clrLime, 12, true);
-   CreateUILabel("Profit", "Profit: 0", 235, 280, clrRed, 16, true);
-   CreateUILabel("Status", "Status: ACTIVE", 235, 298, clrWhite, 10, true);
+   CreateUIButton("BtnClosePending", "CLOSE PENDING", 240, 188, 105, 25, clrRed, clrWhite, 10);
+   CreateUIButton("BtnPlaceGrid", "PLACE GRID", 115, 188, 105, 25, clrBlue, clrWhite, 10);
 
-   CreateUIButton("BtnReset", "RESET & RESTART GRID", 230, 318, 220, 24, clrBlue, clrWhite, 12);
+   CreateUILabel("MinBalance", "Saldo Minimal: 0", 235, 218, clrDodgerBlue, 10, true);
+   CreateUILabel("BasketSLSet", "Target SL: 0", 235, 236, clrYellow, 10, true);
+   CreateUILabel("MaxFloatDD", "Max Float/DD: 0", 235, 254, clrLightSkyBlue, 11, true);
+   CreateUILabel("PendingOrders", "Grid Virtual: 0 | Posisi: 0", 235, 272, clrDodgerBlue, 11, true);
+   CreateUILabel("Running", "Running: 0", 235, 290, clrLime, 12, true);
+   CreateUILabel("Profit", "Profit: 0", 235, 310, clrRed, 16, true);
+   CreateUILabel("Status", "Status: ACTIVE", 235, 330, clrWhite, 10, true);
+
+   CreateUIButton("BtnReset", "RESET & RESTART GRID", 230, 350, 220, 24, clrBlue, clrWhite, 12);
 
    UpdateCurrencyButtonsUI();
 }
@@ -1078,11 +1117,36 @@ void OnChartEvent(const int id, const long &lparam, const double &dparam, const 
          CloseAllAndReset(true);
       }
       else if(sparam == UIPrefix + "BtnCloseAll") {
+         isAutoTradingActive = false;
+         PilotModeSynced = true;
          targetDailyReached = false;
          CloseAllAndReset(true); 
       }
-      else if(sparam == UIPrefix + "BtnCloseBuy") ClosePositionsByDirection(POSITION_TYPE_BUY);
-      else if(sparam == UIPrefix + "BtnCloseSell") ClosePositionsByDirection(POSITION_TYPE_SELL);
+      else if(sparam == UIPrefix + "BtnCloseBuy") {
+         isAutoTradingActive = false;
+         PilotModeSynced = true;
+         ClosePositionsByDirection(POSITION_TYPE_BUY);
+      }
+      else if(sparam == UIPrefix + "BtnCloseSell") {
+         isAutoTradingActive = false;
+         PilotModeSynced = true;
+         ClosePositionsByDirection(POSITION_TYPE_SELL);
+      }
+      else if(sparam == UIPrefix + "BtnCloseProfit") {
+         isAutoTradingActive = false;
+         PilotModeSynced = true;
+         string result = "";
+         CloseProfitablePositions(result);
+         Print("BreakTrend panel: ", result);
+      }
+      else if(sparam == UIPrefix + "BtnSell") {
+         string result = "";
+         OpenPilotMarketPosition(false, result);
+      }
+      else if(sparam == UIPrefix + "BtnBuy") {
+         string result = "";
+         OpenPilotMarketPosition(true, result);
+      }
       else if(sparam == UIPrefix + "BtnClosePending") DeleteAllPendingOrders();
       else if(sparam == UIPrefix + "BtnPlaceGrid") {
          if(IsBalanceSufficient() && GetPendingOrderCount() == 0 && GetActivePositionCount() == 0) {
@@ -1268,9 +1332,10 @@ void PilotPollCommands()
    else if(action=="sell") success=OpenPilotMarketPosition(false,result);
    else if(action=="auto"){isAutoTradingActive=IsBalanceSufficient();success=isAutoTradingActive;result=success?"Mode Auto aktif.":"Mode Auto ditolak: saldo minimum tidak terpenuhi.";}
    else if(action=="manual"){isAutoTradingActive=false;result="Mode Manual aktif.";}
-   else if(action=="close_all"){CloseAllAndReset(false);result="Semua posisi dan grid ditutup.";}
-   else if(action=="close_buy"){ClosePositionsByDirection(POSITION_TYPE_BUY);result="Posisi BUY ditutup.";}
-   else if(action=="close_sell"){ClosePositionsByDirection(POSITION_TYPE_SELL);result="Posisi SELL ditutup.";}
+   else if(action=="close_all"){isAutoTradingActive=false;PilotModeSynced=true;CloseAllAndReset(false);result="Semua posisi dan grid ditutup.";}
+   else if(action=="close_buy"){isAutoTradingActive=false;PilotModeSynced=true;ClosePositionsByDirection(POSITION_TYPE_BUY);result="Posisi BUY ditutup.";}
+   else if(action=="close_sell"){isAutoTradingActive=false;PilotModeSynced=true;ClosePositionsByDirection(POSITION_TYPE_SELL);result="Posisi SELL ditutup.";}
+   else if(action=="close_profit"){isAutoTradingActive=false;success=CloseProfitablePositions(result);}
    else if(action=="reset"){targetDailyReached=false;resetHistoryTime=TimeCurrent();maxDrawdownBase=0;CloseAllAndReset(true);result="State harian dan grid direset.";}
    else {success=false;result="Aksi tidak didukung Break-Trend.";}
    RefreshDashboardUI(); PilotAck(commandId,success?"succeeded":"failed",result); Print("MT5 Pilot: ",result);

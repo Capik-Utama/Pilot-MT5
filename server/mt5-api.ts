@@ -51,6 +51,7 @@ const actions = new Set([
   "sell",
   "close_buy",
   "close_sell",
+  "close_profit",
   "close_all",
   "reset",
 ]);
@@ -1617,9 +1618,13 @@ export function registerMt5ApiRoutes(app: Express) {
             c.action === "auto" && finalStatus === "succeeded"
               ? "auto"
               : (c.action === "auto" && finalStatus === "failed") ||
-                  (["manual", "close_buy", "close_sell", "close_all"].includes(
-                    c.action
-                  ) &&
+                  ([
+                    "manual",
+                    "close_buy",
+                    "close_sell",
+                    "close_profit",
+                    "close_all",
+                  ].includes(c.action) &&
                     ["succeeded", "failed"].includes(finalStatus))
                 ? "manual"
                 : null;
