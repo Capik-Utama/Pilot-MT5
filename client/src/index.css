@@ -3717,7 +3717,7 @@ p {
   .pilot-panel-buttons .close-buy,
   .pilot-panel-buttons .close-profit,
   .pilot-panel-buttons .close-all {
-    font-size: clamp(6px, 6cqw, 16px);
+    font-size: clamp(4px, 4cqw, 16px);
   }
   .pilot-panel-buttons .pilot-currency-row button {
     min-height: 14px;
@@ -3779,7 +3779,7 @@ p {
   .pilot-panel-buttons .close-buy,
   .pilot-panel-buttons .close-profit,
   .pilot-panel-buttons .close-all {
-    font-size: clamp(6px, 6cqw, 16px);
+    font-size: clamp(4px, 4cqw, 16px);
   }
   .pilot-panel-buttons .pilot-currency-row button {
     font-size: clamp(7px, 7cqw, 16px);
