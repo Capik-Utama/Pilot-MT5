@@ -5099,15 +5099,17 @@ p {
   .pilot-card-summary .metric-running strong,
   .pilot-card-summary .metric-status > span,
   .pilot-card-summary .metric-status strong {
-    font-size: 10px;
+    font-size: clamp(8px, 8.5cqw, 10px);
   }
 }
 @media (orientation: landscape) and (max-height: 600px) {
   .pilot-card-summary .metric-profit > span,
   .pilot-card-summary .metric-profit strong,
   .pilot-card-summary .metric-running > span,
-  .pilot-card-summary .metric-running strong {
-    font-size: 8px;
+  .pilot-card-summary .metric-running strong,
+  .pilot-card-summary .metric-status > span,
+  .pilot-card-summary .metric-status strong {
+    font-size: 14px;
   }
 }
 
