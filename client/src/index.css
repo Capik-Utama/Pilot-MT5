@@ -3320,6 +3320,7 @@ p {
   gap: 6px;
 }
 .pilot-account-card {
+  container-type: inline-size;
   border: 2px solid rgba(104, 123, 185, 0.82);
   border-radius: 0;
   background: linear-gradient(145deg, #07101f 0%, #111b31 55%, #0b1529 100%);
@@ -3709,11 +3710,12 @@ p {
   .pilot-panel-buttons button {
     min-height: 22px;
     padding: 0 2px;
-    font-size: 16px;
+    font-size: clamp(8px, 8cqw, 16px);
     letter-spacing: 0;
   }
   .pilot-panel-buttons .pilot-currency-row button {
     min-height: 14px;
+    font-size: clamp(7px, 7cqw, 16px);
   }
   .pilot-panel-metrics {
     padding: 2px 5px 1px;
@@ -3723,21 +3725,21 @@ p {
     gap: 2px;
   }
   .pilot-panel-metrics > div > span {
-    font-size: 14px;
+    font-size: clamp(7px, 7.5cqw, 14px);
   }
   .pilot-panel-metrics strong {
-    font-size: 14px;
+    font-size: clamp(7px, 7.5cqw, 14px);
   }
   .pilot-panel-metrics .metric-profit > span,
   .pilot-panel-metrics .metric-profit strong {
-    font-size: 16px;
+    font-size: clamp(8px, 8.5cqw, 16px);
   }
   .pilot-reset-row {
     padding: 3px 4px 5px;
   }
   .pilot-reset-row .reset-all {
     min-height: 22px;
-    font-size: 16px;
+    font-size: clamp(8px, 8cqw, 16px);
   }
   .pilot-account-footer {
     gap: 4px;
