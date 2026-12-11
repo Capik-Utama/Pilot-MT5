@@ -562,6 +562,8 @@ export default function Home() {
   const accountIdsRef = useRef<string[]>([]);
   const filteredAccountIdsRef = useRef<string[]>([]);
   const lastAccountOrderChangeAtRef = useRef(0);
+  const accountOrderSaveChainRef = useRef(Promise.resolve());
+  const pendingAccountOrderRef = useRef<string[] | null>(null);
   const userIdRef = useRef<string | null>(null);
   const cardDragSessionRef = useRef<CardDragSession | null>(null);
   const [loadingAccounts, setLoadingAccounts] = useState(false);
@@ -848,6 +850,7 @@ ${serializedBody ?? ""}`).byteLength;
           : [];
         const canApplyServerOrder =
           !cardDragSessionRef.current &&
+          !pendingAccountOrderRef.current &&
           lastAccountOrderChangeAtRef.current <= orderRequestStartedAt &&
           Date.now() - lastAccountOrderChangeAtRef.current >=
             CARD_ORDER_LOCAL_SETTLE_MS;
@@ -927,7 +930,8 @@ ${serializedBody ?? ""}`).byteLength;
         !active ||
         requestInFlight ||
         document.visibilityState !== "visible" ||
-        cardDragSessionRef.current
+        cardDragSessionRef.current ||
+        pendingAccountOrderRef.current
       )
         return;
       requestInFlight = true;
@@ -936,6 +940,7 @@ ${serializedBody ?? ""}`).byteLength;
         if (
           !active ||
           cardDragSessionRef.current ||
+          pendingAccountOrderRef.current ||
           Date.now() - lastAccountOrderChangeAtRef.current < 3_000
         )
           return;
@@ -1239,23 +1244,43 @@ ${serializedBody ?? ""}`).byteLength;
     setAccountOrderIds(completeOrder);
     const ownerId = userIdRef.current;
     if (ownerId) {
+      const queuedOrder = [...completeOrder];
+      pendingAccountOrderRef.current = queuedOrder;
       try {
         localStorage.setItem(
           `pilot-account-order:${ownerId}`,
-          JSON.stringify(completeOrder)
+          JSON.stringify(queuedOrder)
         );
       } catch {
         toast.error("Urutan kartu tidak dapat disimpan di perangkat ini.");
       }
-      void callApi("/dashboard/account-order", "PATCH", {
-        accountOrder: completeOrder,
-      }).catch(error => {
-        toast.error(
-          error instanceof Error
-            ? error.message
-            : "Urutan kartu tidak dapat disimpan ke server."
-        );
-      });
+      accountOrderSaveChainRef.current = accountOrderSaveChainRef.current
+        .catch(() => undefined)
+        .then(async () => {
+          if (userIdRef.current !== ownerId) {
+            if (pendingAccountOrderRef.current === queuedOrder) {
+              pendingAccountOrderRef.current = null;
+            }
+            return;
+          }
+          try {
+            await callApi("/dashboard/account-order", "PATCH", {
+              accountOrder: queuedOrder,
+            });
+            if (pendingAccountOrderRef.current === queuedOrder) {
+              pendingAccountOrderRef.current = null;
+            }
+          } catch (error) {
+            if (pendingAccountOrderRef.current === queuedOrder) {
+              pendingAccountOrderRef.current = null;
+            }
+            toast.error(
+              error instanceof Error
+                ? error.message
+                : "Urutan kartu tidak dapat disimpan ke server."
+            );
+          }
+        });
     }
   };
 
