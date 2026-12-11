@@ -25,8 +25,11 @@ import {
   users,
 } from "../drizzle/schema";
 import {
+  AUTO_SAFETY_FAILURE_THRESHOLD,
+  advanceAutoSafetyState,
   autoBalanceRejectionMessage,
   checkAutoAccountHealth,
+  resolveTelemetryUserMode,
 } from "../shared/mt5-auto-safety";
 import {
   isLegacyTrendConfig,
@@ -79,28 +82,6 @@ const panelFromEaConfig = (config: unknown): EaPanel => {
   if (value && Object.hasOwn(value, "TradeComment")) return "hedgingtrap";
   if (value && Object.hasOwn(value, "GridDistance")) return "trend-by-capik";
   return isLegacyTrendConfig(config) ? "trend-by-capik" : "grid-by-capik";
-};
-const autoBalanceError = (account: Obj): string | null => {
-  if (!account.telemetryReceived)
-    return "AUTO requires balance telemetry before activation.";
-  const lastSeen = date(account.lastSeenAt);
-  if (!lastSeen || Date.now() - lastSeen.getTime() > ONLINE_WINDOW_MS)
-    return "AUTO requires fresh balance telemetry; wait for the next EA update.";
-  const check = checkAutoAccountHealth(
-    account.balance,
-    account.equity,
-    account.currency,
-    account.isCentAccount
-  );
-  return check.allowed
-    ? null
-    : autoBalanceRejectionMessage(
-        check,
-        account.balance,
-        account.equity,
-        account.currency,
-        account.isCentAccount
-      );
 };
 const body = (req: Request): Obj | null =>
   req.body && typeof req.body === "object" && !Array.isArray(req.body)
@@ -858,7 +839,7 @@ export function registerMt5ApiRoutes(app: Express) {
               tokenHash: hash(token),
               tokenHint: token.slice(-8),
               tokenCiphertext: encryptPilotToken(token),
-              eaMode: "manual" as const,
+              eaMode: "auto" as const,
               running: false,
               intervalsConfigured: false,
               createdAt: now,
@@ -998,6 +979,8 @@ export function registerMt5ApiRoutes(app: Express) {
           eaStatus: mt5Accounts.eaStatus,
           running: mt5Accounts.running,
           eaMode: mt5Accounts.eaMode,
+          autoSafetyStatus: mt5Accounts.autoSafetyStatus,
+          autoSafetyFailureCount: mt5Accounts.autoSafetyFailureCount,
           profit: mt5Accounts.profit,
           floatingProfit: mt5Accounts.floatingProfit,
           latencyMs: mt5Accounts.latencyMs,
@@ -1080,7 +1063,7 @@ export function registerMt5ApiRoutes(app: Express) {
           label,
           tokenHash: hash(token),
           tokenHint: token.slice(-8),
-          eaMode: "manual" as const,
+          eaMode: "auto" as const,
           running: false,
           intervalsConfigured: false,
           createdAt: now,
@@ -1184,7 +1167,7 @@ export function registerMt5ApiRoutes(app: Express) {
           Date.now() - (date(a.lastSeenAt)?.getTime() || 0) > ONLINE_WINDOW_MS
         )
           return fail(res, 409, "EA offline or heartbeat expired.");
-        const restoreAuto = a.eaMode === "auto" && autoBalanceError(a) === null;
+        const restoreAuto = a.eaMode === "auto";
         const created = await db
           .transaction(async (tx: any) => {
             const locked = await tx
@@ -1225,26 +1208,19 @@ export function registerMt5ApiRoutes(app: Express) {
               .where(eq(mt5Accounts.id, a.id));
             await writeEvent(tx, command, "queued");
             let restore = null;
-            if (a.eaMode === "auto") {
-              if (restoreAuto) {
-                restore = {
-                  id: randomUUID(),
-                  ownerId: owner,
-                  accountId: a.id,
-                  requestedByUserId: user.id,
-                  action: "auto",
-                  status: "queued",
-                  createdAt: now,
-                  expiresAt: new Date(Date.now() + COMMAND_TTL_MS),
-                };
-                await tx.insert(mt5Commands).values(restore);
-                await writeEvent(tx, restore, "queued");
-              } else {
-                await tx
-                  .update(mt5Accounts)
-                  .set({ eaMode: "manual", running: false, updatedAt: now })
-                  .where(eq(mt5Accounts.id, a.id));
-              }
+            if (restoreAuto) {
+              restore = {
+                id: randomUUID(),
+                ownerId: owner,
+                accountId: a.id,
+                requestedByUserId: user.id,
+                action: "auto",
+                status: "queued",
+                createdAt: now,
+                expiresAt: new Date(Date.now() + COMMAND_TTL_MS),
+              };
+              await tx.insert(mt5Commands).values(restore);
+              await writeEvent(tx, restore, "queued");
             }
             return { command, restoreModeCommand: restore };
           })
@@ -1283,10 +1259,6 @@ export function registerMt5ApiRoutes(app: Express) {
           Date.now() - (date(a.lastSeenAt)?.getTime() || 0) > ONLINE_WINDOW_MS
         )
           return fail(res, 409, "EA offline or heartbeat expired.");
-        if (action === "auto") {
-          const balanceError = autoBalanceError(a);
-          if (balanceError) return fail(res, 409, balanceError);
-        }
         const c = {
           id: randomUUID(),
           ownerId: owner,
@@ -1318,6 +1290,11 @@ export function registerMt5ApiRoutes(app: Express) {
             .limit(1);
           if (pending.length) throw new Error("PENDING");
           await tx.insert(mt5Commands).values(c);
+          if (action === "auto" || action === "manual")
+            await tx
+              .update(mt5Accounts)
+              .set({ eaMode: action, updatedAt: new Date() })
+              .where(eq(mt5Accounts.id, a.id));
           await writeEvent(tx, c, "queued");
         });
         return json(res, 201, { command: cmdJson(c) });
@@ -1384,6 +1361,8 @@ export function registerMt5ApiRoutes(app: Express) {
           !["USD", "CENT", "IDR"].includes(b.displayCurrency) ||
           !finite(b.displayRate, 0.0001, 1e9) ||
           !["auto", "manual"].includes(b.eaMode) ||
+          (b.userSelectedMode !== undefined &&
+            !["auto", "manual"].includes(b.userSelectedMode)) ||
           typeof b.currency !== "string" ||
           !/^[A-Z]{3,8}$/.test(b.currency) ||
           typeof b.accountName !== "string" ||
@@ -1396,6 +1375,8 @@ export function registerMt5ApiRoutes(app: Express) {
         )
           return fail(res, 400, "Invalid telemetry payload.");
         let telemetryMode: "auto" | "manual" = "manual";
+        let telemetrySafetyStatus: "unknown" | "healthy" | "warning" | "blocked" = "unknown";
+        let telemetrySafetyFailureCount = 0;
         let telemetryAutoError: string | null = null;
         await db.transaction(async (tx: any) => {
           const lockedAccounts = await tx
@@ -1457,9 +1438,23 @@ export function registerMt5ApiRoutes(app: Express) {
             b.currency,
             b.isCentAccount
           );
-          telemetryMode =
-            b.eaMode === "auto" && balanceCheck.allowed ? "auto" : "manual";
-          if (b.eaMode === "auto" && telemetryMode === "manual")
+          const safetyState = advanceAutoSafetyState(
+            currentAccount.autoSafetyFailureCount ?? 0,
+            balanceCheck
+          );
+          telemetrySafetyStatus = safetyState.status;
+          telemetrySafetyFailureCount = safetyState.consecutiveFailures;
+          const explicitSelectedMode =
+            b.userSelectedMode === "auto" || b.userSelectedMode === "manual"
+              ? b.userSelectedMode
+              : null;
+          telemetryMode = resolveTelemetryUserMode(
+            explicitSelectedMode,
+            b.eaMode,
+            currentAccount.eaMode === "auto" ? "auto" : "manual",
+            balanceCheck.allowed
+          );
+          if (telemetrySafetyStatus === "blocked")
             telemetryAutoError = autoBalanceRejectionMessage(
               balanceCheck,
               b.balance,
@@ -1475,8 +1470,8 @@ export function registerMt5ApiRoutes(app: Express) {
             displayCurrency: b.displayCurrency,
             displayRate: b.displayRate,
             telemetryReceived: true,
-            balance: b.balance,
-            equity: b.equity,
+            autoSafetyStatus: telemetrySafetyStatus,
+            autoSafetyFailureCount: telemetrySafetyFailureCount,
             maxDdBuy: b.maxDdBuy,
             maxDdSell: b.maxDdSell,
             eaPanel:
@@ -1493,10 +1488,9 @@ export function registerMt5ApiRoutes(app: Express) {
             runningFloat: b.runningFloat,
             openPositions: b.openPositions ?? 0,
             pendingOrders: b.pendingOrders ?? currentAccount.pendingOrders ?? 0,
-            eaStatus: telemetryAutoError
-              ? "AUTO BLOCKED"
-              : (b.eaStatus ?? (b.running ? "ACTIVE" : "MANUAL")),
-            running: telemetryAutoError ? false : b.running,
+            eaStatus: b.eaStatus ?? (b.running ? "ACTIVE" : "MANUAL"),
+            running:
+              telemetrySafetyStatus === "blocked" ? false : b.running,
             eaMode: telemetryMode,
             profit: b.profit,
             floatingProfit: b.floatingProfit,
@@ -1505,6 +1499,13 @@ export function registerMt5ApiRoutes(app: Express) {
             lastSeenAt: new Date(),
             updatedAt: new Date(),
           };
+          if (
+            balanceCheck.reason !== "invalid_balance" &&
+            balanceCheck.reason !== "unhealthy_account"
+          ) {
+            update.balance = b.balance;
+            update.equity = b.equity;
+          }
           if (sync && b.eaConfig !== undefined) update.eaConfig = b.eaConfig;
           await tx
             .update(mt5Accounts)
@@ -1515,6 +1516,9 @@ export function registerMt5ApiRoutes(app: Express) {
           ok: true,
           serverTime: new Date(),
           eaMode: telemetryMode,
+          autoSafetyStatus: telemetrySafetyStatus,
+          autoSafetyFailureCount: telemetrySafetyFailureCount,
+          autoSafetyFailureThreshold: AUTO_SAFETY_FAILURE_THRESHOLD,
           autoBlocked: telemetryAutoError !== null,
           ...(telemetryAutoError ? { error: telemetryAutoError } : {}),
         });
@@ -1554,15 +1558,12 @@ export function registerMt5ApiRoutes(app: Express) {
             acct.intervalsConfigured = true;
           }
         }
-        let balanceError = autoBalanceError(acct);
-        if (acct.eaMode === "auto" && balanceError) {
-          await db
-            .update(mt5Accounts)
-            .set({ eaMode: "manual", running: false, updatedAt: new Date() })
-            .where(eq(mt5Accounts.id, acct.id));
-          acct.eaMode = "manual";
-          acct.running = false;
-        }
+        const modeStatusPayload = {
+          eaMode: acct.eaMode ?? "manual",
+          autoSafetyStatus: acct.autoSafetyStatus ?? "unknown",
+          autoSafetyFailureCount: acct.autoSafetyFailureCount ?? 0,
+          autoSafetyFailureThreshold: AUTO_SAFETY_FAILURE_THRESHOLD,
+        };
         const now = new Date(),
           list = await db
             .select()
@@ -1600,43 +1601,10 @@ export function registerMt5ApiRoutes(app: Express) {
             await writeEvent(tx, current[0], "expired", msg);
           });
         }
-        if (balanceError) {
-          for (const pendingAuto of list.filter(
-            x =>
-              x.action === "auto" &&
-              ["queued", "delivered"].includes(x.status) &&
-              (date(x.expiresAt)?.getTime() || 0) > now.getTime()
-          )) {
-            await db.transaction(async (tx: any) => {
-              const current = await tx
-                .select()
-                .from(mt5Commands)
-                .where(
-                  and(
-                    eq(mt5Commands.id, pendingAuto.id),
-                    inArray(mt5Commands.status, ["queued", "delivered"])
-                  )
-                )
-                .for("update")
-                .limit(1);
-              if (!current.length) return;
-              await tx
-                .update(mt5Commands)
-                .set({
-                  status: "failed",
-                  completedAt: now,
-                  resultMessage: balanceError,
-                })
-                .where(eq(mt5Commands.id, pendingAuto.id));
-              await writeEvent(tx, current[0], "failed", balanceError);
-            });
-          }
-        }
         const c = list.find(
           x =>
             ["queued", "delivered"].includes(x.status) &&
-            (date(x.expiresAt)?.getTime() || 0) > now.getTime() &&
-            !(balanceError && x.action === "auto")
+            (date(x.expiresAt)?.getTime() || 0) > now.getTime()
         );
         if (!c)
           return json(res, 200, {
@@ -1645,7 +1613,7 @@ export function registerMt5ApiRoutes(app: Express) {
             payload: null,
             telemetryIntervalMs,
             pollIntervalMs,
-            eaMode: acct.eaMode ?? "manual",
+            ...modeStatusPayload,
           });
         let command: any = c;
         let exp = c.expiresAt;
@@ -1680,7 +1648,7 @@ export function registerMt5ApiRoutes(app: Express) {
               payload: null,
               telemetryIntervalMs,
               pollIntervalMs,
-              eaMode: acct.eaMode ?? "manual",
+              ...modeStatusPayload,
             });
           command = delivered;
         }
@@ -1691,7 +1659,7 @@ export function registerMt5ApiRoutes(app: Express) {
           expiresAt: exp,
           telemetryIntervalMs,
           pollIntervalMs,
-          eaMode: acct.eaMode ?? "manual",
+          ...modeStatusPayload,
         });
       }
       const ack = path.match(/^\/commands\/([^/]+)\/ack$/);
@@ -1751,26 +1719,10 @@ export function registerMt5ApiRoutes(app: Express) {
         let finalMessage = message;
         let mode: "auto" | "manual" | null = null;
         await db.transaction(async (tx: any) => {
-          if (c.action === "auto" && finalStatus === "succeeded") {
-            const currentAccounts = await tx
-              .select()
-              .from(mt5Accounts)
-              .where(eq(mt5Accounts.id, acct.id))
-              .for("update")
-              .limit(1);
-            const balanceError = currentAccounts.length
-              ? autoBalanceError(currentAccounts[0])
-              : "Account not found.";
-            if (balanceError) {
-              finalStatus = "failed";
-              finalMessage = balanceError;
-            }
-          }
           mode =
             c.action === "auto" && finalStatus === "succeeded"
               ? "auto"
-              : (c.action === "auto" && finalStatus === "failed") ||
-                  ([
+              : ([
                     "manual",
                     "close_buy",
                     "close_sell",

@@ -57,6 +57,10 @@ string         LinePrefix = "HT_Line_";
 int            CurrentCurrencyMode = 0; 
 double         InpUsdToIdr = 18000.0;
 bool           isAutoTradingActive = true;
+bool           PilotUserSelectedAuto = true;
+int            PilotAutoSafetyFailureCount = 0;
+bool           PilotAutoSafetyBlocked = false;
+const int      PILOT_AUTO_SAFETY_FAILURE_THRESHOLD = 3;
 bool           PilotRemoteActive = false;
 bool           PilotModeSynced = false;
 bool           PilotInputIntervalsPending = false;
@@ -137,6 +141,9 @@ void PilotRememberIntervals();
 bool PilotAutoBalanceAllows(string &reason);
 bool PilotTryEnableAuto(string &reason);
 void PilotEnforceAutoBalance();
+void PilotSampleAutoSafety();
+void PilotApplyServerMode(const string response);
+string PilotNumberJson(const double value, const int decimals);
 string PilotConfigJson();
 string PilotConfigStateFile();
 void PilotSaveConfigState();
@@ -196,6 +203,7 @@ int OnInit()
    PilotRestoreConfigState();
    trade.SetExpertMagicNumber(HTMagicNumber);
    PilotModeSynced = !PilotRemoteActive;
+   PilotUserSelectedAuto = !PilotRemoteActive;
    isAutoTradingActive = false; // Mode remote menunggu server; mode lokal harus lolos guard kesehatan akun.
    if(!PilotRemoteActive)
    {
@@ -777,7 +785,7 @@ void OnChartEvent(const int id, const long &lparam, const double &dparam, const 
          string reason = "";
          if(!PilotTryEnableAuto(reason)) Print("MT5 Pilot: AUTO lokal ditolak. ", reason);
       }
-      else if(sparam == UIPrefix + "BtnManual") { isAutoTradingActive = false; PilotModeSynced = true; }
+      else if(sparam == UIPrefix + "BtnManual") { PilotUserSelectedAuto = false; isAutoTradingActive = false; PilotModeSynced = true; }
       else if(sparam == UIPrefix + "BtnSell")
       {
          string result = "";
@@ -794,12 +802,14 @@ void OnChartEvent(const int id, const long &lparam, const double &dparam, const 
       else if(sparam == UIPrefix + "BtnCent") CurrentCurrencyMode = 1;
       else if(sparam == UIPrefix + "BtnIdr") CurrentCurrencyMode = 2;
       else if(sparam == UIPrefix + "BtnCloseAll") {
+         PilotUserSelectedAuto = false;
          isAutoTradingActive = false;
          PilotModeSynced = true;
          CloseAllAndReset();
       }
       else if(sparam == UIPrefix + "BtnCloseProfit")
       {
+         PilotUserSelectedAuto = false;
          isAutoTradingActive = false;
          PilotModeSynced = true;
          string result = "";
@@ -807,11 +817,13 @@ void OnChartEvent(const int id, const long &lparam, const double &dparam, const 
          Print("MT5 Pilot: ", result);
       }
       else if(sparam == UIPrefix + "BtnCloseSell") {
+         PilotUserSelectedAuto = false;
          isAutoTradingActive = false;
          PilotModeSynced = true;
          ClosePositionsByDirection(POSITION_TYPE_SELL);
       }
       else if(sparam == UIPrefix + "BtnCloseBuy") {
+         PilotUserSelectedAuto = false;
          isAutoTradingActive = false;
          PilotModeSynced = true;
          ClosePositionsByDirection(POSITION_TYPE_BUY);
@@ -1016,8 +1028,8 @@ void CreateDashboard()
 
    CreateUILabel("Header", "****HedgingTrap****", 240, 16, clrLime, 18, true);
 
-   CreateUIButton("BtnManual", "MANUAL", 240, 50, 105, 22, (!isAutoTradingActive ? clrLime : clrGray), clrWhite, 12);
-   CreateUIButton("BtnAuto", "AUTO", 115, 50, 105, 22, (isAutoTradingActive ? clrLime : clrGray), clrWhite, 12);
+   CreateUIButton("BtnManual", "MANUAL", 240, 50, 105, 22, (!PilotUserSelectedAuto ? clrLime : clrGray), clrWhite, 12);
+   CreateUIButton("BtnAuto", "AUTO", 115, 50, 105, 22, (PilotUserSelectedAuto ? clrLime : clrGray), clrWhite, 12);
 
    CreateUIButton("BtnSell", "SELL", 240, 76, 105, 25, C'150,0,0', clrWhite, 12);
    CreateUIButton("BtnBuy", "BUY", 115, 76, 105, 25, C'0,0,150', clrWhite, 12);
@@ -1106,7 +1118,8 @@ bool PilotAutoBalanceAllows(string &reason)
    StringToUpper(currency);
    bool cent = IsCentAccount();
    double balance = AccountInfoDouble(ACCOUNT_BALANCE);
-   bool supportedCent = StringFind(currency, "USC") >= 0 || StringFind(currency, "CENT") >= 0 || currency == "IDC" || currency == "IDR";
+   double equity = AccountInfoDouble(ACCOUNT_EQUITY);
+   bool supportedCent = StringFind(currency, "USC") >= 0 || StringFind(currency, "CENT") >= 0 || currency == "IDC" || (currency == "IDR" && cent);
    if(currency == "USD" && cent) {
       reason = "Mata uang USD bertentangan dengan deteksi akun cent.";
       return false;
@@ -1115,40 +1128,74 @@ bool PilotAutoBalanceAllows(string &reason)
       reason = "AUTO hanya diizinkan untuk akun USD atau USC/IDC yang terdeteksi dengan benar.";
       return false;
    }
-   double equity = AccountInfoDouble(ACCOUNT_EQUITY);
-   if(!MathIsValidNumber(balance) || !MathIsValidNumber(equity) ||
-      balance <= 0.0 || equity <= 0.0) {
-      reason = "Saldo/equity akun nol atau negatif; AUTO dikunci ke MANUAL.";
+   if(!MathIsValidNumber(balance) || !MathIsValidNumber(equity) || balance <= 0.0 || equity <= 0.0) {
+      reason = "Saldo/equity tidak valid; entry AUTO ditahan.";
       return false;
    }
    reason = "";
    return true;
 }
 
+string PilotNumberJson(const double value, const int decimals)
+{
+   return MathIsValidNumber(value) ? DoubleToString(value, decimals) : "0";
+}
+
+void PilotUpdateEffectiveMode()
+{
+   string reason = "";
+   isAutoTradingActive = PilotUserSelectedAuto && !PilotAutoSafetyBlocked && !isTargetHitStatus && PilotAutoBalanceAllows(reason);
+}
+
+void PilotSampleAutoSafety()
+{
+   string reason = "";
+   if(PilotAutoBalanceAllows(reason)) {
+      PilotAutoSafetyFailureCount = 0;
+      PilotAutoSafetyBlocked = false;
+   } else {
+      PilotAutoSafetyFailureCount++;
+      if(PilotAutoSafetyFailureCount >= PILOT_AUTO_SAFETY_FAILURE_THRESHOLD) {
+         PilotAutoSafetyBlocked = true;
+         if(GetActivePositionCount() == 0) DeleteAllPendingOrders();
+      }
+   }
+   PilotUpdateEffectiveMode();
+}
+
+void PilotApplyServerMode(const string response)
+{
+   string mode = PilotJsonString(response, "eaMode");
+   string status = PilotJsonString(response, "autoSafetyStatus");
+   int failures = (int)PilotJsonNumber(response, "autoSafetyFailureCount", PilotAutoSafetyFailureCount);
+   if(mode == "auto" || mode == "manual") PilotUserSelectedAuto = (mode == "auto");
+   if(failures >= 0) PilotAutoSafetyFailureCount = failures;
+   if(status == "healthy") PilotAutoSafetyBlocked = false;
+   else if(status == "blocked") PilotAutoSafetyBlocked = true;
+   PilotUpdateEffectiveMode();
+}
+
 bool PilotTryEnableAuto(string &reason)
 {
-   if(isTargetHitStatus) {
-      reason = "Target sudah tercapai; gunakan RESET setelah memeriksa akun.";
-      return false;
-   }
-   if(!PilotAutoBalanceAllows(reason)) return false;
-   isAutoTradingActive = true;
+   PilotUserSelectedAuto = true;
    PilotModeSynced = true;
+   PilotUpdateEffectiveMode();
+   if(!isAutoTradingActive) {
+      if(isTargetHitStatus) reason = "AUTO dipilih, tetapi target harian tercapai.";
+      else if(PilotAutoSafetyBlocked) reason = "AUTO dipilih tetapi dikunci pengaman; menunggu sampel sehat.";
+      else PilotAutoBalanceAllows(reason);
+      return true;
+   }
+   reason = "";
    return true;
 }
 
 void PilotEnforceAutoBalance()
 {
-   if(!isAutoTradingActive) return;
-   string reason = "";
-   if(!PilotAutoBalanceAllows(reason)) {
-      isAutoTradingActive = false;
-      PilotModeSynced = true;
-      RefreshDashboardUI();
-      Print("MT5 Pilot: AUTO kembali ke MANUAL. ", reason);
-   }
+   bool wasActive = isAutoTradingActive;
+   PilotUpdateEffectiveMode();
+   if(wasActive != isAutoTradingActive) RefreshDashboardUI();
 }
-
 
 int PilotHttp(const string method, const string route, const string body, string &response)
 {
@@ -1433,6 +1480,7 @@ void PilotResetStatistics()
 
 void PilotSendTelemetry()
 {
+   PilotSampleAutoSafety();
    double buyFloat = 0.0, sellFloat = 0.0;
    int openPositions = 0;
    for(int i = PositionsTotal() - 1; i >= 0; i--) {
@@ -1450,18 +1498,18 @@ void PilotSendTelemetry()
    PilotMaxDrawdownBuy = MathMin(PilotMaxDrawdownBuy, buyFloat);
    PilotMaxDrawdownSell = MathMin(PilotMaxDrawdownSell, sellFloat);
    double floating = buyFloat + sellFloat;
-   string status = isTargetHitStatus ? "TARGET HIT" : (isAutoTradingActive ? "ACTIVE" : "MANUAL");
+   string status = isTargetHitStatus ? "TARGET HIT" : (PilotAutoSafetyBlocked ? "AUTO SAFETY LOCKED" : (PilotAutoSafetyFailureCount > 0 ? "AUTO SAFETY WARNING" : (isAutoTradingActive ? "ACTIVE" : "MANUAL / PAUSED")));
    string currency = AccountInfoString(ACCOUNT_CURRENCY);
    StringToUpper(currency);
    if(StringLen(currency) < 3 || StringLen(currency) > 8) currency = "USD";
    double rate = MathMax(HTUSDIDRRate, 0.0001);
-   string mode = isAutoTradingActive ? "auto" : "manual";
+   string mode = PilotUserSelectedAuto ? "auto" : "manual";
    string displayCurrency = CurrentCurrencyMode == 1 ? "CENT" : (CurrentCurrencyMode == 2 ? "IDR" : "USD");
    string body = "{\"accountName\":\"" + PilotJsonEscape(AccountInfoString(ACCOUNT_NAME)) +
       "\",\"login\":" + IntegerToString((long)AccountInfoInteger(ACCOUNT_LOGIN)) +
       ",\"serverName\":\"" + PilotJsonEscape(AccountInfoString(ACCOUNT_SERVER)) +
-      "\",\"balance\":" + DoubleToString(AccountInfoDouble(ACCOUNT_BALANCE), 2) +
-      ",\"equity\":" + DoubleToString(AccountInfoDouble(ACCOUNT_EQUITY), 2) +
+      "\",\"balance\":" + PilotNumberJson(AccountInfoDouble(ACCOUNT_BALANCE), 2) +
+      ",\"equity\":" + PilotNumberJson(AccountInfoDouble(ACCOUNT_EQUITY), 2) +
       ",\"maxDdBuy\":" + DoubleToString(maxDrawdownToday, 2) +
       ",\"maxDdSell\":" + DoubleToString(maxDrawdownToday, 2) +
       ",\"basketSlSet\":" + DoubleToString(HTBasketSL_USD, 2) +
@@ -1477,7 +1525,7 @@ void PilotSendTelemetry()
       ",\"running\":" + (isAutoTradingActive && !isTargetHitStatus ? "true" : "false") +
       ",\"isCentAccount\":" + (IsCentAccount() ? "true" : "false") +
       ",\"displayCurrency\":\"" + displayCurrency + "\",\"displayRate\":" + DoubleToString(rate, 4) +
-      ",\"eaMode\":\"" + mode + "\",\"currency\":\"" + currency + "\",\"latencyMs\":" + IntegerToString(LastPilotLatencyMs) +
+      ",\"eaMode\":\"" + mode + "\",\"userSelectedMode\":\"" + mode + "\",\"autoSafetyStatus\":\"" + (PilotAutoSafetyBlocked ? "blocked" : (PilotAutoSafetyFailureCount > 0 ? "warning" : "healthy")) + "\",\"autoSafetyFailureCount\":" + IntegerToString(PilotAutoSafetyFailureCount) + ",\"currency\":\"" + currency + "\",\"latencyMs\":" + IntegerToString(LastPilotLatencyMs) +
       ",\"eaConfig\":" + PilotConfigJson() + "}";
    string response = "";
    uint started = GetTickCount();
@@ -1485,12 +1533,8 @@ void PilotSendTelemetry()
    uint elapsed = GetTickCount() - started;
    if(code >= 200 && code < 300) {
       LastPilotLatencyMs = (int)MathMin(elapsed, 60000);
-      if(PilotJsonBool(response, "autoBlocked", false)) {
-         isAutoTradingActive = false;
-         PilotModeSynced = true;
-         Print("MT5 Pilot: server menolak AUTO berdasarkan validasi saldo; EA kembali ke MANUAL. ", PilotJsonString(response, "error"));
-         RefreshDashboardUI();
-      }
+      PilotApplyServerMode(response);
+      RefreshDashboardUI();
    } else if(code >= 400) PrintFormat("MT5 Pilot: telemetry ditolak (HTTP %d).", code);
 }
 
@@ -1507,6 +1551,7 @@ void PilotPollCommands()
       if(code >= 400) PrintFormat("MT5 Pilot: polling command gagal (HTTP %d).", code);
       return;
    }
+   PilotApplyServerMode(response);
    int requestedTelemetry = (int)PilotJsonNumber(response, "telemetryIntervalMs", PilotTelemetryIntervalMs);
    int requestedPolling = (int)PilotJsonNumber(response, "pollIntervalMs", PilotPollingIntervalMs);
    if(requestedTelemetry == 500 || requestedTelemetry == 1000 || requestedTelemetry == 2000) PilotTelemetryIntervalMs = requestedTelemetry;
@@ -1515,13 +1560,10 @@ void PilotPollCommands()
       PilotRememberIntervals();
       PilotInputIntervalsPending = false;
    }
+   PilotApplyServerMode(response);
    if(!PilotModeSynced) {
       string serverMode = PilotJsonString(response, "eaMode");
       if(serverMode != "auto" && serverMode != "manual") return;
-      if(serverMode == "auto") {
-         string reason = "";
-         if(!PilotTryEnableAuto(reason)) Print("MT5 Pilot: pemulihan AUTO dari server ditolak. ", reason);
-      } else isAutoTradingActive = false;
       PilotModeSynced = true;
       RefreshDashboardUI();
    }
@@ -1538,6 +1580,7 @@ void PilotPollCommands()
    string result = "";
    bool success = false;
    if(action == "manual") {
+      PilotUserSelectedAuto = false;
       isAutoTradingActive = false;
       PilotModeSynced = true;
       success = true;
@@ -1549,6 +1592,7 @@ void PilotPollCommands()
    } else if(action == "buy" || action == "sell") {
       success = PilotOpenMarketOrder(action == "buy", result);
    } else if(action == "close_buy" || action == "close_sell" || action == "close_all" || action == "close_profit") {
+      PilotUserSelectedAuto = false;
       isAutoTradingActive = false;
       PilotModeSynced = true;
       int direction = action == "close_buy" ? POSITION_TYPE_BUY : (action == "close_sell" ? POSITION_TYPE_SELL : -1);
@@ -1569,9 +1613,8 @@ void PilotPollCommands()
    RefreshDashboardUI();
    bool ackConfirmed = PilotAck(commandId, success ? "succeeded" : "failed", result);
    if(action == "auto" && success && !ackConfirmed) {
-      isAutoTradingActive = false;
-      PilotModeSynced = true;
-      result = "API tidak mengonfirmasi AUTO; EA kembali ke MANUAL.";
+      PilotUpdateEffectiveMode();
+      result = "Mode AUTO tetap dipilih; server belum mengonfirmasi hasil perintah.";
       RefreshDashboardUI();
    }
    Print("MT5 Pilot: ", result);
@@ -1632,11 +1675,16 @@ void RefreshDashboardUI()
       statusStr = "Status: Running";
    }
 
+   string safetyReason = "";
+   if(PilotAutoSafetyBlocked) statusStr = "Status: AUTO SAFETY LOCKED (" + IntegerToString(PilotAutoSafetyFailureCount) + "/3)";
+   else if(PilotAutoSafetyFailureCount > 0) statusStr = "Status: AUTO CHECK (" + IntegerToString(PilotAutoSafetyFailureCount) + "/3)";
+   else if(!PilotUserSelectedAuto) statusStr = "Status: MANUAL / PAUSED";
+   else if(!PilotAutoBalanceAllows(safetyReason)) statusStr = "Status: WAITING FOR VALID BALANCE";
    ObjectSetString(0, UIPrefix + "StatusText", OBJPROP_TEXT, statusStr);
    ObjectSetInteger(0, UIPrefix + "StatusText", OBJPROP_COLOR, clrWhite); // Wajib Selalu Putih
 
-   ObjectSetInteger(0, UIPrefix + "BtnAuto", OBJPROP_BGCOLOR, (isAutoTradingActive ? clrLime : clrGray));
-   ObjectSetInteger(0, UIPrefix + "BtnManual", OBJPROP_BGCOLOR, (!isAutoTradingActive ? clrLime : clrGray));
+   ObjectSetInteger(0, UIPrefix + "BtnAuto", OBJPROP_BGCOLOR, (PilotUserSelectedAuto ? clrLime : clrGray));
+   ObjectSetInteger(0, UIPrefix + "BtnManual", OBJPROP_BGCOLOR, (!PilotUserSelectedAuto ? clrLime : clrGray));
 
    ChartRedraw(0);
 }

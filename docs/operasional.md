@@ -8,15 +8,15 @@ Frontend statis Vercel memanggil Express API HTTPS di VPS. Supabase self-hosted 
 
 Autentikasi identitas menggunakan Supabase Auth. API Express memeriksa role dan scope pada operasi aplikasi. User Auth harus memiliki profile `public.users` dengan UUID sama persis dengan `auth.users.id`; migration fresh tidak membuat profil otomatis. Role aplikasi harus berasal dari proses tepercaya dan tidak boleh dipercaya dari browser.
 
-## Menghubungkan Fast-Grid EA
+## Menghubungkan EA Pilot (BreakTrend, HedgingTrap, Martiangle)
 
-1. Kompilasi `ea/Fast-Grid-Pilot.mq5` di MetaEditor ke `.ex5` setelah meninjau source.
+1. Kompilasi `ea/Martiangle-Pilot.mq5` di MetaEditor ke `.ex5` setelah meninjau source.
 2. Login dan buat koneksi melalui aplikasi; salin token yang hanya ditampilkan satu kali.
 3. Atur `PilotApiBaseUrl` ke endpoint HTTPS API dan isi token EA.
 4. Izinkan hanya origin HTTPS API pada WebRequest MT5.
 5. Uji pada akun demo; periksa simbol, mode, lot, batas risiko dan konfigurasi sebelum mempertimbangkan akun live.
 
-Koneksi EA remote baru dimulai MANUAL. AUTO hanya dapat dipulihkan setelah telemetry saldo terbaru lolos pemeriksaan minimum. Saldo Minimum memakai nilai mentah dalam unit akun yang sama dengan Basket SL dan Daily Target; misalnya input `200000000` dibandingkan langsung dengan saldo `200000000`, sedangkan konversi hanya untuk tampilan. Key input lama `MinimumAutoBalanceUSD` dipertahankan demi kompatibilitas, tetapi tidak lagi berarti USD ekuivalen. Mata uang selain USD, USC, atau IDC/IDR cent, serta metadata cent USD yang bertentangan, memblokir AUTO sampai unit saldo dapat dipastikan. Jika saldo turun di bawah batas selama AUTO aktif, EA beralih ke MANUAL; posisi terbuka tidak ditutup oleh guard ini dan stop loss/trailing tetap berjalan. Uji dahulu di akun demo. Selama perubahan ini tidak ada order nyata yang dikirim.
+Koneksi EA remote baru dimulai dengan pilihan pengguna AUTO. Pilihan AUTO/MANUAL disimpan terpisah dari status safety akun dan koneksi/telemetry; saldo atau equity invalid tidak boleh mengganti pilihan tersebut. Safety mencatat satu hasil untuk setiap sampel telemetry terjadwal: dua kegagalan berurutan menampilkan peringatan, kegagalan ketiga mengunci entry AUTO, dan satu sampel sehat mereset hitungan serta mengizinkan AUTO berjalan lagi bila pilihan pengguna masih AUTO. Mata uang selain USD, USC, atau IDC/IDR cent, serta metadata cent USD yang bertentangan, juga dihitung sebagai kegagalan sampel. Guard ini menahan entry baru, bukan menutup posisi terbuka; proteksi posisi yang sudah aktif tetap berjalan. Uji dahulu di akun demo.
 
 ## Environment dan keamanan
 
@@ -26,7 +26,7 @@ Policy RLS pada migration memberi `pilot_api` hak penuh ke tabel aplikasi sehing
 
 ## Skema database dan migrasi
 
-File `supabase/migrations/20261123150000_pilot_mt5_postgres_fresh.sql` adalah referensi provisioning untuk database baru. Keenam tabel aplikasi sudah terdeteksi di VPS, tetapi tidak ada catatan migrasi untuk menentukan prosedur pembuatannya; tugas ini tidak menjalankan migrasi atau mengubah skema. Jangan jalankan `db:migrate`, `db:push`, atau SQL pada database produksi tanpa pemeriksaan dan persetujuan terpisah. Setup role runtime, keanggotaan `pilot_api`, kredensial, dan backup ditangani administrator VPS sesuai kebijakan setempat—migration tidak menghardcode username/password dan tidak mengimpor data.
+File `supabase/migrations/20261123150000_pilot_mt5_postgres_fresh.sql` adalah referensi provisioning untuk database baru. Keenam tabel aplikasi sudah terdeteksi di VPS, tetapi tidak ada catatan migrasi untuk menentukan prosedur pembuatannya. Migrasi additive `20261211114000_pilot_auto_safety_state.sql` menambahkan kolom status safety dan default AUTO untuk koneksi baru; migrasi tersebut belum diterapkan ke VPS dan harus ditinjau serta diterapkan sebelum deploy/restart API yang memakai kolom baru. Jangan jalankan fresh migration atau `db:push` pada database produksi. Setup role runtime, keanggotaan `pilot_api`, kredensial, dan backup ditangani administrator VPS sesuai kebijakan setempat—migration tidak menghardcode username/password dan tidak mengimpor data.
 
 ## Polling dan trading
 
@@ -44,7 +44,7 @@ File `supabase/migrations/20261123150000_pilot_mt5_postgres_fresh.sql` adalah re
 3. Input `InputPengirimanInfoKePilotMs` dan `InputPengecekanPerintahPilotMs` default 1000 ms; nilai yang didukung adalah 500, 1000, atau 2000 ms. Telemetri mengirim nilai akun dan posisi HedgingTrap pada simbol chart dengan `InpMagicNumber`.
 4. Atur input `InpMinimumAutoBalanceUSD` pada grup **AUTO Safety**. Default `10` berarti minimum `10 USD` pada akun USD dan `1000 USC` pada akun USC; untuk akun IDC atau akun cent yang dilaporkan sebagai IDR, nilai dikonversi memakai `InpUSDIDRRate`. Guard ini berlaku untuk AUTO lokal maupun remote, dan backend memakai nilai mentah akun yang sama dari telemetry. AUTO/entry hedging baru diblokir bila saldo berada di bawah minimum; posisi yang sudah terbuka tidak ditutup oleh guard, sementara trailing dan manajemen proteksi posisi tetap berjalan. Mata uang yang tidak didukung atau deteksi cent yang bertentangan memblokir AUTO.
 5. Dashboard mendukung MANUAL/AUTO, BUY/SELL pada lot `InpStartLot`, penutupan BUY/SELL/semua posisi HedgingTrap pada simbol dan magic number ini, serta reset statistik. Aksi penutupan jarak jauh menghentikan entry otomatis terlebih dahulu.
-6. Nama panel EA dan kartu beranda adalah `HedgingTrap`. Tampilan uang pada panel memakai titik pemisah ribuan, misalnya `95065` menjadi `95.065`; nilai telemetry dan perhitungan tetap numerik mentah. Parameter strategi HedgingTrap tetap dikelola dari input EA di MT5. EA ini tidak mengirim `eaConfig` Fast-Grid, dan backend menolak konfigurasi Fast-Grid pada akun yang telah teridentifikasi sebagai HedgingTrap. Uji dahulu pada akun demo dan pastikan unit lot/risiko sesuai; WebRequest MT5 berjalan sinkron sehingga latensi jaringan dapat menunda eksekusi.
+6. Nama panel EA dan kartu beranda adalah `HedgingTrap`. Tampilan uang pada panel memakai titik pemisah ribuan, misalnya `95065` menjadi `95.065`; nilai telemetry dan perhitungan tetap numerik mentah. Parameter strategi HedgingTrap tetap dikelola dari input EA di MT5. EA ini tidak mengirim konfigurasi `grid-by-capik`, dan backend menolak konfigurasi Martiangle pada akun yang telah teridentifikasi sebagai HedgingTrap. Uji dahulu pada akun demo dan pastikan unit lot/risiko sesuai; WebRequest MT5 berjalan sinkron sehingga latensi jaringan dapat menunda eksekusi.
 
 ## Satuan BreakTrend-Pilot
 
@@ -60,3 +60,8 @@ Dashboard menampilkan **Grid Virtual** dan **Posisi** secara terpisah. Angka gri
 ### Perintah BUY/SELL dari Pilot
 
 Perintah **BUY** atau **SELL** dari Pilot membuka market order memakai lot awal BreakTrend yang dinormalisasi sesuai spesifikasi simbol. Order memakai Magic Number dan komentar BreakTrend, sehingga floating profit, BEP basket, trailing/SL basket, serta perintah penutupan menghitungnya bersama posisi BreakTrend lain. Jumlah **Grid Virtual** hanya menghitung level pending internal; order market BUY/SELL tidak menambah angka tersebut.
+
+
+## Mode, safety, dan koneksi telemetry
+
+Pilihan AUTO/MANUAL adalah preferensi pengguna yang disimpan terpisah dari izin entry efektif. Telemetry balance/equity invalid langsung menahan entry baru, tetapi tidak mengubah pilihan AUTO; status safety memperingatkan pada satu atau dua sampel gagal dan mengunci entry AUTO setelah tiga sampel telemetry gagal berturut-turut. Setelah telemetry kembali sehat, EA membuka kembali entry bila pilihan terakhir tetap AUTO. Status koneksi online/offline ditentukan terpisah dari mode dan safety.

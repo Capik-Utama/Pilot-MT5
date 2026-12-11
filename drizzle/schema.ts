@@ -121,7 +121,14 @@ export const mt5Accounts = pgTable(
     running: boolean("running").default(false).notNull(),
     eaMode: varchar("ea_mode", { length: 16 })
       .$type<EaMode>()
-      .default("manual")
+      .default("auto")
+      .notNull(),
+    autoSafetyStatus: varchar("auto_safety_status", { length: 16 })
+      .$type<"unknown" | "healthy" | "warning" | "blocked">()
+      .default("unknown")
+      .notNull(),
+    autoSafetyFailureCount: integer("auto_safety_failure_count")
+      .default(0)
       .notNull(),
     profit: doublePrecision("profit").default(0).notNull(),
     floatingProfit: doublePrecision("floating_profit").default(0).notNull(),
@@ -161,6 +168,14 @@ export const mt5Accounts = pgTable(
     check(
       "mt5_accounts_ea_mode_ck",
       sql`${table.eaMode} in ('auto', 'manual')`
+    ),
+    check(
+      "mt5_accounts_auto_safety_status_ck",
+      sql`${table.autoSafetyStatus} in ('unknown', 'healthy', 'warning', 'blocked')`
+    ),
+    check(
+      "mt5_accounts_auto_safety_failure_count_ck",
+      sql`${table.autoSafetyFailureCount} >= 0`
     ),
     check(
       "mt5_accounts_intervals_ck",

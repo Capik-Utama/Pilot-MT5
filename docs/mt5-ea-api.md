@@ -1,4 +1,4 @@
-# Integrasi Pilot-MT5 ↔ Fast-Grid
+# Integrasi Pilot-MT5 ↔ EA MT5
 
 EA berkomunikasi langsung dengan Express API melalui HTTPS. Token koneksi disimpan sebagai hash SHA-256 di database aplikasi; kode aktif masih memakai MySQL dan migrasi Supabase/PostgreSQL VPS ditunda. EA tidak mengirim password, investor password, atau kredensial broker.
 
@@ -18,7 +18,7 @@ EA berkomunikasi langsung dengan Express API melalui HTTPS. Token koneksi disimp
 1. Pastikan frontend Vercel dan Express API VPS sudah dikonfigurasi; buka dashboard dari domain frontend.
 2. Masuk dengan akun yang disediakan owner melalui login aplikasi atau Manus OAuth. Pendaftaran publik ditutup; owner mengatur akses pengguna dari dashboard.
 3. Pilih **Tambah EA**, lalu simpan token yang ditampilkan satu kali.
-4. Compile `ea/Fast-Grid-Pilot.mq5`. Isi `PilotApiUrl` dengan URL API di dialog koneksi dan `EAConnectionToken` dengan token tadi.
+4. Compile `ea/Martiangle-Pilot.mq5`. Isi `PilotApiUrl` dengan URL API di dialog koneksi dan `EAConnectionToken` dengan token tadi.
 5. Di MetaTrader → Tools → Options → Expert Advisors, izinkan WebRequest ke origin HTTPS API VPS (misalnya `https://api.example.com`), bukan URL frontend atau path `/api/mt5`.
 6. Cocokkan nama akun, login, server, saldo, dan equity dengan terminal sebelum membiarkan EA berjalan.
 
@@ -40,3 +40,6 @@ Request EA memakai `Authorization: Bearer <EAConnectionToken>`. Dashboard memaka
 
 - [MQL5 WebRequest](https://www.mql5.com/en/docs/network/webrequest)
 - [MQL5 Account Properties](https://www.mql5.com/en/docs/constants/environment_state/accountinformation)
+
+
+`eaMode`/`userSelectedMode` menyatakan pilihan pengguna (`auto` atau `manual`), sedangkan `running` menyatakan izin entry efektif. API menyimpan state safety terpisah dan tidak mengubah pilihan AUTO karena satu telemetry invalid.

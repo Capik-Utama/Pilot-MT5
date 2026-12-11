@@ -3,6 +3,9 @@ export type AutoBalanceRejectionReason =
   | "unsupported_currency"
   | "invalid_balance"
   | "unhealthy_account";
+export type AutoSafetyStatus = "unknown" | "healthy" | "warning" | "blocked";
+
+export const AUTO_SAFETY_FAILURE_THRESHOLD = 3;
 
 export type AutoBalanceCheck = {
   allowed: boolean;
@@ -10,7 +13,28 @@ export type AutoBalanceCheck = {
   unit: AutoBalanceUnit | null;
 };
 
-/** AUTO is allowed only for a supported account with finite, positive balance and equity. */
+export type AutoSafetyState = {
+  consecutiveFailures: number;
+  status: AutoSafetyStatus;
+};
+
+export type UserSelectedMode = "auto" | "manual";
+
+/** Keep the user's saved choice on unhealthy samples unless the EA explicitly reports the selected mode. */
+export function resolveTelemetryUserMode(
+  explicitSelectedMode: unknown,
+  legacyTelemetryMode: unknown,
+  persistedMode: UserSelectedMode,
+  accountHealthy: boolean
+): UserSelectedMode {
+  if (explicitSelectedMode === "auto" || explicitSelectedMode === "manual")
+    return explicitSelectedMode;
+  if (accountHealthy && (legacyTelemetryMode === "auto" || legacyTelemetryMode === "manual"))
+    return legacyTelemetryMode;
+  return persistedMode;
+}
+
+/** AUTO execution requires supported account metadata and finite, positive balance/equity. */
 export function checkAutoAccountHealth(
   balance: number,
   equity: number,
@@ -48,6 +72,24 @@ export function checkAutoAccountHealth(
   return { allowed: true, reason: null, unit };
 }
 
+/** Count each telemetry sample once; lock AUTO only after consecutive failed samples. */
+export function advanceAutoSafetyState(
+  previousFailures: number,
+  check: AutoBalanceCheck
+): AutoSafetyState {
+  if (check.allowed) return { consecutiveFailures: 0, status: "healthy" };
+
+  const failures =
+    Number.isSafeInteger(previousFailures) && previousFailures >= 0
+      ? previousFailures + 1
+      : 1;
+  return {
+    consecutiveFailures: failures,
+    status:
+      failures >= AUTO_SAFETY_FAILURE_THRESHOLD ? "blocked" : "warning",
+  };
+}
+
 export function autoBalanceRejectionMessage(
   check: AutoBalanceCheck,
   balance: number,
@@ -59,10 +101,10 @@ export function autoBalanceRejectionMessage(
     return `AUTO requires an account denominated in USD or a supported cent currency (USC/IDC); currency "${currency}"${isCentAccount ? " conflicts with cent-account detection" : " is unsupported"}.`;
   }
   if (check.reason === "invalid_balance") {
-    return "AUTO requires valid balance and equity telemetry before activation.";
+    return "AUTO requires valid balance and equity telemetry before execution.";
   }
   if (check.reason === "unhealthy_account") {
-    return `AUTO dikunci ke MANUAL: saldo (${Number.isFinite(balance) ? balance.toFixed(2) : "invalid"}) dan equity (${Number.isFinite(equity) ? equity.toFixed(2) : "invalid"}) harus lebih besar dari 0.`;
+    return `Pengaman AUTO menunggu saldo (${Number.isFinite(balance) ? balance.toFixed(2) : "invalid"}) dan equity (${Number.isFinite(equity) ? equity.toFixed(2) : "invalid"}) lebih besar dari 0.`;
   }
-  return "AUTO ditolak oleh pengaman akun.";
+  return "AUTO dibatasi oleh pengaman akun.";
 }

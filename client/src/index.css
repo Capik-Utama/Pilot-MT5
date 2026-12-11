@@ -2234,7 +2234,7 @@ p {
   }
 }
 
-/* Dashboard telemetry Fast-Grid */
+/* Dashboard telemetry EA MT5 */
 .pilot-dashboard,
 .pilot-auth-page,
 .pilot-loading {
@@ -3188,7 +3188,7 @@ p {
   }
 }
 
-/* Fast-Grid chart-inspired panel layout. */
+/* MT5 chart-inspired panel layout. */
 .pilot-main {
   width: min(1900px, calc(100% - 16px));
   padding-top: 18px;
@@ -3853,16 +3853,18 @@ p {
   display: flex;
   min-width: 0;
   align-items: center;
+  flex-wrap: wrap;
   gap: 6px;
-  overflow: hidden;
+  overflow: visible;
   margin: 0 4px 4px;
   color: #9eafc3;
   font-family: "IBM Plex Mono", ui-monospace, monospace;
   font-size: 14px;
   line-height: 1.35;
 }
-.pilot-account-identity > span:last-child {
+.pilot-account-broker-name {
   min-width: 0;
+  flex: 1 1 180px;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -3878,6 +3880,35 @@ p {
 .pilot-identity-led.online {
   background: #52dfac;
   box-shadow: 0 0 8px rgba(82, 223, 172, 0.55);
+}
+.pilot-connection-badge,
+.pilot-safety-badge {
+  flex: 0 0 auto;
+  padding: 2px 7px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  font-size: 9px;
+  font-weight: 700;
+  line-height: 1.4;
+  white-space: nowrap;
+}
+.pilot-connection-badge.online,
+.pilot-safety-badge.healthy {
+  color: var(--green);
+  border-color: rgba(82, 223, 172, 0.3);
+  background: rgba(82, 223, 172, 0.08);
+}
+.pilot-connection-badge.offline,
+.pilot-safety-badge.blocked {
+  color: var(--red);
+  border-color: rgba(240, 120, 120, 0.3);
+  background: rgba(240, 120, 120, 0.08);
+}
+.pilot-safety-badge.warning,
+.pilot-safety-badge.unknown {
+  color: var(--amber);
+  border-color: rgba(234, 185, 106, 0.3);
+  background: rgba(234, 185, 106, 0.08);
 }
 .pilot-account-identity + .pilot-account-card {
   margin-top: 0;

@@ -82,6 +82,8 @@ type Account = {
   ea_status: string;
   running: boolean;
   ea_mode: "auto" | "manual";
+  auto_safety_status: "unknown" | "healthy" | "warning" | "blocked";
+  auto_safety_failure_count: number;
   profit: number;
   floating_profit: number;
   latency_ms: number | null;
@@ -2427,6 +2429,14 @@ ${serializedBody ?? ""}`).byteLength;
             <div className="pilot-account-list">
               {filteredAccounts.map(account => {
                 const online = account.connection_status === "online";
+                const autoSafetyLabel =
+                  account.auto_safety_status === "blocked"
+                    ? `AUTO LOCKED ${account.auto_safety_failure_count}/3`
+                    : account.auto_safety_status === "warning"
+                      ? `AUTO CHECK ${account.auto_safety_failure_count}/3`
+                      : account.auto_safety_status === "healthy"
+                        ? "ACCOUNT OK"
+                        : "ACCOUNT CHECK PENDING";
                 const canEditEaConfig = canWrite;
                 const disabled =
                   !canUseCardActions ||
@@ -2449,9 +2459,15 @@ ${serializedBody ?? ""}`).byteLength;
                         className={`pilot-identity-led ${online ? "online" : "offline"}`}
                         aria-label={online ? "Online" : "Offline"}
                       />
-                      <span>
+                      <span className="pilot-account-broker-name">
                         {account.broker_account_name?.trim() ||
                           "Menunggu nama akun dari EA"}
+                      </span>
+                      <span className={`pilot-connection-badge ${online ? "online" : "offline"}`}>
+                        {online ? "TELEMETRY ONLINE" : "TELEMETRY OFFLINE"}
+                      </span>
+                      <span className={`pilot-safety-badge ${account.auto_safety_status}`}>
+                        {autoSafetyLabel}
                       </span>
                     </div>
                     <article className="pilot-account-card">

@@ -36,12 +36,6 @@
       "bytes": 12076
     },
     {
-      "name": "Fast-Grid-Pilot.mq5",
-      "relative_path": "ea/Fast-Grid-Pilot.mq5",
-      "local_path": "/home/ubuntu/Pilot-MT5-artifacts/ea/Fast-Grid-Pilot.mq5",
-      "bytes": 75723
-    },
-    {
       "name": "operasional.md",
       "relative_path": "docs/operasional.md",
       "local_path": "/home/ubuntu/Pilot-MT5-artifacts/docs/operasional.md",
@@ -316,12 +310,6 @@
       "relative_path": "unmapped/052/sdk.ts",
       "local_path": "/home/ubuntu/Pilot-MT5-artifacts/unmapped/052/sdk.ts",
       "bytes": 10413
-    },
-    {
-      "name": "Fast-Grid-Pilot.mq5",
-      "relative_path": "unmapped/053/Fast-Grid-Pilot.mq5",
-      "local_path": "/home/ubuntu/Pilot-MT5-artifacts/unmapped/053/Fast-Grid-Pilot.mq5",
-      "bytes": 70373
     },
     {
       "name": "index.ts",
