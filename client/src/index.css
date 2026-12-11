@@ -3734,6 +3734,20 @@ p {
   .pilot-panel-metrics .metric-profit strong {
     font-size: clamp(8px, 8.5cqw, 16px);
   }
+  .pilot-panel-metrics .metric-running,
+  .pilot-panel-metrics .metric-profit {
+    flex-direction: column;
+    align-items: flex-start;
+    justify-content: center;
+    gap: 0;
+  }
+  .pilot-panel-metrics .metric-running strong,
+  .pilot-panel-metrics .metric-profit strong {
+    max-width: 100%;
+    overflow: hidden;
+    text-align: left;
+    text-overflow: clip;
+  }
   .pilot-reset-row {
     padding: 3px 4px 5px;
   }
