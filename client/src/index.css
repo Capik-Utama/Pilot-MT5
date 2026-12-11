@@ -4247,6 +4247,20 @@ p {
 .pilot-config-grid select {
   appearance: auto;
 }
+.pilot-modal .pilot-config-grid .pilot-config-toggle-field {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding-top: 17px;
+}
+.pilot-modal .pilot-config-grid .pilot-config-toggle-field input[type="checkbox"] {
+  flex: 0 0 20px;
+  width: 20px;
+  height: 20px;
+  margin: 0;
+  padding: 0;
+  accent-color: #7dff5b;
+}
 .pilot-config-section {
   margin-top: 17px;
   padding-top: 13px;

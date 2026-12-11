@@ -50,6 +50,11 @@ input group "=== Panel Display Settings ==="
 input ENUM_DISPLAY_CURRENCY InpDisplayCurrency = CURR_IDR; // Default Currency Display
 input double   InpUSDIDRRate             = 18000;         // Kurs USD ke IDR
 
+input group "=== Trading Hours (Broker Server Time) ==="
+input bool   JamTrading = true;
+input string JamMulai = "01:00";
+input string JamSelesai = "23:00";
+
 // --- GLOBAL VARIABLES ---
 CTrade         trade;
 string         UIPrefix = "HT_UI_";
@@ -82,6 +87,9 @@ int            HTTrailingHedgingLock = 250;
 double         HTBasketSL_USD = 10000;
 double         HTTargetProfitUSD = 0;
 double         HTUSDIDRRate = 18000;
+bool           HTJamTrading = true;
+string         HTJamMulai = "01:00";
+string         HTJamSelesai = "23:00";
 double         PilotMaxFloatBuy = 0.0;
 double         PilotMaxFloatSell = 0.0;
 double         PilotMaxDrawdownBuy = 0.0;
@@ -150,6 +158,10 @@ void PilotSaveConfigState();
 void PilotRestoreConfigState();
 bool PilotApplyConfig(const string json);
 bool PilotOpenMarketOrder(const bool isBuy, string &result);
+bool PilotTradingHoursAllow(string &reason);
+bool PilotParseTime(const string value, int &minutes);
+bool PilotJsonHasKey(const string json, const string key);
+bool PilotJsonBoolStrict(const string json, const string key, bool &value);
 bool PilotClosePositions(const int direction, string &result);
 void PilotResetStatistics();
 
@@ -184,6 +196,9 @@ int OnInit()
    HTBasketSL_USD = InpBasketSL_USD;
    HTTargetProfitUSD = InpTargetProfitUSD;
    HTUSDIDRRate = InpUSDIDRRate;
+   HTJamTrading = JamTrading;
+   HTJamMulai = JamMulai;
+   HTJamSelesai = JamSelesai;
    trade.SetExpertMagicNumber(HTMagicNumber);
    CheckFillingMode();
    
@@ -354,7 +369,9 @@ void CheckBasketTargets()
 //+------------------------------------------------------------------+
 void CheckVirtualInitialTrigger()
 {
-   if(isTargetHitStatus) return; 
+   if(isTargetHitStatus) return;
+   string tradingHoursReason = "";
+   if(!PilotTradingHoursAllow(tradingHoursReason)) return;
 
    double ask   = SymbolInfoDouble(_Symbol, SYMBOL_ASK);
    double bid   = SymbolInfoDouble(_Symbol, SYMBOL_BID);
@@ -392,6 +409,8 @@ void CheckVirtualInitialTrigger()
 void ManageVirtualHedging()
 {
    if(isTargetHitStatus) return;
+   string tradingHoursReason = "";
+   if(!PilotTradingHoursAllow(tradingHoursReason)) return;
    string minimumReason = "";
    if(!PilotAutoBalanceAllows(minimumReason)) return;
 
@@ -1319,6 +1338,71 @@ bool PilotJsonBool(const string json, const string key, const bool fallback)
    return fallback;
 }
 
+bool PilotJsonHasKey(const string json, const string key)
+{
+   return StringFind(json, "\"" + key + "\"") >= 0;
+}
+
+bool PilotJsonBoolStrict(const string json, const string key, bool &value)
+{
+   string needle = "\"" + key + "\"";
+   int p = StringFind(json, needle);
+   if(p < 0) return false;
+   p = StringFind(json, ":", p + StringLen(needle));
+   if(p < 0) return false;
+   p++;
+   while(p < StringLen(json) && (StringGetCharacter(json, p) == 32 || StringGetCharacter(json, p) == 9 ||
+         StringGetCharacter(json, p) == 10 || StringGetCharacter(json, p) == 13)) p++;
+   string token = "";
+   if(StringSubstr(json, p, 4) == "true") token = "true";
+   else if(StringSubstr(json, p, 5) == "false") token = "false";
+   else return false;
+   int end = p + StringLen(token);
+   while(end < StringLen(json) && (StringGetCharacter(json, end) == 32 || StringGetCharacter(json, end) == 9 ||
+         StringGetCharacter(json, end) == 10 || StringGetCharacter(json, end) == 13)) end++;
+   if(end < StringLen(json) && StringGetCharacter(json, end) != ',' && StringGetCharacter(json, end) != '}' && StringGetCharacter(json, end) != ']')
+      return false;
+   value = (token == "true");
+   return true;
+}
+
+bool PilotParseTime(const string value, int &minutes)
+{
+   if(StringLen(value) != 5 || StringGetCharacter(value, 2) != ':') return false;
+   for(int i = 0; i < 5; i++) {
+      if(i == 2) continue;
+      ushort c = (ushort)StringGetCharacter(value, i);
+      if(c < '0' || c > '9') return false;
+   }
+   int hour = (int)StringToInteger(StringSubstr(value, 0, 2));
+   int minute = (int)StringToInteger(StringSubstr(value, 3, 2));
+   if(hour < 0 || hour > 23 || minute < 0 || minute > 59) return false;
+   minutes = hour * 60 + minute;
+   return true;
+}
+
+bool PilotTradingHoursAllow(string &reason)
+{
+   reason = "";
+   if(!HTJamTrading) return true;
+   int startMinute = 0;
+   int endMinute = 0;
+   if(!PilotParseTime(HTJamMulai, startMinute) || !PilotParseTime(HTJamSelesai, endMinute)) {
+      reason = "Entry diblokir: konfigurasi jam trading tidak valid (gunakan HH:MM).";
+      return false;
+   }
+   if(startMinute == endMinute) return true;
+   MqlDateTime now;
+   TimeToStruct(TimeCurrent(), now);
+   int currentMinute = now.hour * 60 + now.min;
+   bool allowed = startMinute < endMinute ?
+      (currentMinute >= startMinute && currentMinute < endMinute) :
+      (currentMinute >= startMinute || currentMinute < endMinute);
+   if(!allowed)
+      reason = "Entry diblokir: di luar jam trading broker " + HTJamMulai + "-" + HTJamSelesai + ".";
+   return allowed;
+}
+
 string PilotConfigJson()
 {
    return "{\"TradeComment\":\"" + PilotJsonEscape(HTTradeComment) + "\",\"MagicNumber\":" + IntegerToString((int)HTMagicNumber) +
@@ -1333,7 +1417,10 @@ string PilotConfigJson()
       ",\"BasketSL_USD\":" + DoubleToString(HTBasketSL_USD, 8) +
       ",\"TargetProfitUSD\":" + DoubleToString(HTTargetProfitUSD, 8) +
       ",\"DisplayCurrency\":" + IntegerToString(CurrentCurrencyMode) +
-      ",\"USDIDRRate\":" + DoubleToString(HTUSDIDRRate, 8) + "}";
+      ",\"USDIDRRate\":" + DoubleToString(HTUSDIDRRate, 8) +
+      ",\"JamTrading\":" + (HTJamTrading ? "true" : "false") +
+      ",\"JamMulai\":\"" + PilotJsonEscape(HTJamMulai) +
+      "\",\"JamSelesai\":\"" + PilotJsonEscape(HTJamSelesai) + "\"}";
 }
 string PilotConfigStateFile()
 {
@@ -1358,6 +1445,27 @@ void PilotRestoreConfigState()
 }
 bool PilotApplyConfig(const string json)
 {
+   bool jamTrading = HTJamTrading;
+   string jamMulai = HTJamMulai;
+   string jamSelesai = HTJamSelesai;
+   bool hasJamTrading = PilotJsonHasKey(json, "JamTrading");
+   bool hasJamMulai = PilotJsonHasKey(json, "JamMulai");
+   bool hasJamSelesai = PilotJsonHasKey(json, "JamSelesai");
+   if(hasJamTrading && !PilotJsonBoolStrict(json, "JamTrading", jamTrading)) {
+      HTJamTrading = true;
+      HTJamMulai = "";
+      return false;
+   }
+   if(hasJamMulai) jamMulai = PilotJsonString(json, "JamMulai");
+   if(hasJamSelesai) jamSelesai = PilotJsonString(json, "JamSelesai");
+   int parsedStart = 0;
+   int parsedEnd = 0;
+   if(!PilotParseTime(jamMulai, parsedStart) || !PilotParseTime(jamSelesai, parsedEnd)) {
+      HTJamTrading = true;
+      HTJamMulai = jamMulai;
+      HTJamSelesai = jamSelesai;
+      return false;
+   }
    string comment = PilotJsonString(json, "TradeComment");
    if(comment == "") comment = HTTradeComment;
    ulong magic = (ulong)PilotJsonNumber(json, "MagicNumber", HTMagicNumber);
@@ -1391,6 +1499,7 @@ bool PilotApplyConfig(const string json)
    HTTrailingHedging = trailingHedge; HTTrailingHedgingLock = trailingHedgeLock;
    HTBasketSL_USD = basketSL; HTTargetProfitUSD = target;
    HTUSDIDRRate = rate; InpUsdToIdr = rate;
+   HTJamTrading = jamTrading; HTJamMulai = jamMulai; HTJamSelesai = jamSelesai;
    trade.SetExpertMagicNumber(HTMagicNumber);
    PilotSaveConfigState(); RefreshDashboardUI();
    return true;
@@ -1408,6 +1517,11 @@ bool PilotAck(const string commandId, const string status, const string message)
 
 bool PilotOpenMarketOrder(const bool isBuy, string &result)
 {
+   string tradingHoursReason = "";
+   if(!PilotTradingHoursAllow(tradingHoursReason)) {
+      result = tradingHoursReason;
+      return false;
+   }
    double step = SymbolInfoDouble(_Symbol, SYMBOL_VOLUME_STEP);
    double minVolume = SymbolInfoDouble(_Symbol, SYMBOL_VOLUME_MIN);
    double maxVolume = SymbolInfoDouble(_Symbol, SYMBOL_VOLUME_MAX);

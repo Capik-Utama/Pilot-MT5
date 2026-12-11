@@ -1,10 +1,10 @@
 export type EaPanel = "grid-by-capik" | "trend-by-capik" | "hedgingtrap";
-export type EaConfigValue = number | string;
+export type EaConfigValue = number | string | boolean;
 export type EaConfig = Record<string, EaConfigValue>;
 export type EaConfigField = readonly [
   key: string,
   label: string,
-  kind: "number" | "select" | "text",
+  kind: "number" | "select" | "text" | "toggle" | "time",
   options?: readonly (readonly [number, string])[],
 ];
 type ConfigContract = {
@@ -28,6 +28,16 @@ const selectField = (
   label: string,
   options: readonly (readonly [number, string])[]
 ): EaConfigField => [key, label, "select", options];
+const toggleField = (key: string, label: string): EaConfigField => [
+  key,
+  label,
+  "toggle",
+];
+const timeField = (key: string, label: string): EaConfigField => [
+  key,
+  label,
+  "time",
+];
 
 export const EA_CONFIG_CONTRACTS: Record<EaPanel, ConfigContract> = {
   "grid-by-capik": {
@@ -52,6 +62,9 @@ export const EA_CONFIG_CONTRACTS: Record<EaPanel, ConfigContract> = {
       MulaiTrailingPoin: 1500,
       KunciProfitPoin: 1000,
       LangkahTrailingPoin: 500,
+      JamTrading: true,
+      JamMulai: "01:00",
+      JamSelesai: "23:00",
     },
     fields: [
       selectField("ModePerdagangan", "Mode perdagangan", [
@@ -87,6 +100,9 @@ export const EA_CONFIG_CONTRACTS: Record<EaPanel, ConfigContract> = {
       numberField("MulaiTrailingPoin", "Mulai trailing (poin)"),
       numberField("KunciProfitPoin", "Kunci profit (poin)"),
       numberField("LangkahTrailingPoin", "Langkah trailing (poin)"),
+      toggleField("JamTrading", "Jam trading"),
+      timeField("JamMulai", "Jam mulai"),
+      timeField("JamSelesai", "Jam selesai"),
     ],
     ranges: {
       ModePerdagangan: [0, 2],
@@ -141,11 +157,9 @@ export const EA_CONFIG_CONTRACTS: Record<EaPanel, ConfigContract> = {
       TrailingStepUSD: 1,
       DisplayCurrency: 2,
       USDIDRRate: 18000,
-      UseTimer: 0,
-      StartHour: 0,
-      StartMinute: 5,
-      EndHour: 23,
-      EndMinute: 0,
+      JamTrading: true,
+      JamMulai: "01:00",
+      JamSelesai: "23:00",
     },
     fields: [
       numberField("GridDistance", "Jarak grid (poin)"),
@@ -163,14 +177,9 @@ export const EA_CONFIG_CONTRACTS: Record<EaPanel, ConfigContract> = {
       numberField("TrailingStepUSD", "Jarak trailing (point; 0 = TP global)"),
       selectField("DisplayCurrency", "Mata uang tampilan", currencyOptions),
       numberField("USDIDRRate", "Kurs USD / IDR"),
-      selectField("UseTimer", "Batasi jam trading", [
-        [0, "Nonaktif"],
-        [1, "Aktif"],
-      ]),
-      numberField("StartHour", "Jam mulai"),
-      numberField("StartMinute", "Menit mulai"),
-      numberField("EndHour", "Jam selesai"),
-      numberField("EndMinute", "Menit selesai"),
+      toggleField("JamTrading", "Jam trading"),
+      timeField("JamMulai", "Jam mulai"),
+      timeField("JamSelesai", "Jam selesai"),
     ],
     ranges: {
       GridDistance: [0, 1000000],
@@ -185,11 +194,6 @@ export const EA_CONFIG_CONTRACTS: Record<EaPanel, ConfigContract> = {
       TrailingStepUSD: [0, 1e12],
       DisplayCurrency: [0, 2],
       USDIDRRate: [0.0001, 1e9],
-      UseTimer: [0, 1],
-      StartHour: [0, 23],
-      StartMinute: [0, 59],
-      EndHour: [0, 23],
-      EndMinute: [0, 59],
     },
     integerKeys: [
       "GridDistance",
@@ -197,11 +201,6 @@ export const EA_CONFIG_CONTRACTS: Record<EaPanel, ConfigContract> = {
       "MagicNumber",
       "UseTrailing",
       "DisplayCurrency",
-      "UseTimer",
-      "StartHour",
-      "StartMinute",
-      "EndHour",
-      "EndMinute",
     ],
   },
   hedgingtrap: {
@@ -220,6 +219,9 @@ export const EA_CONFIG_CONTRACTS: Record<EaPanel, ConfigContract> = {
       TargetProfitUSD: 0,
       DisplayCurrency: 2,
       USDIDRRate: 18000,
+      JamTrading: true,
+      JamMulai: "01:00",
+      JamSelesai: "23:00",
     },
     fields: [
       ["TradeComment", "Komentar order", "text"],
@@ -236,6 +238,9 @@ export const EA_CONFIG_CONTRACTS: Record<EaPanel, ConfigContract> = {
       numberField("TargetProfitUSD", "Target profit basket (USD/USC)"),
       selectField("DisplayCurrency", "Mata uang tampilan", currencyOptions),
       numberField("USDIDRRate", "Kurs USD / IDR"),
+      toggleField("JamTrading", "Jam trading"),
+      timeField("JamMulai", "Jam mulai"),
+      timeField("JamSelesai", "Jam selesai"),
     ],
     ranges: {
       MagicNumber: [0, 2147483647],
@@ -273,26 +278,56 @@ export function validateEaConfig(
   if (!value || typeof value !== "object" || Array.isArray(value)) return false;
   const contract = EA_CONFIG_CONTRACTS[panel];
   const entries = Object.entries(value as Record<string, unknown>);
+  const legacyTrendTimeRanges: Record<string, readonly [number, number]> = {
+    UseTimer: [0, 1],
+    StartHour: [0, 23],
+    StartMinute: [0, 59],
+    EndHour: [0, 23],
+    EndMinute: [0, 59],
+  };
+  const acceptsLegacyTrendTime =
+    panel === "trend-by-capik" &&
+    !requireAll &&
+    entries.some(([key]) => Object.hasOwn(legacyTrendTimeRanges, key));
+  const isHHMM = (field: unknown) =>
+    typeof field === "string" && /^(?:[01]\d|2[0-3]):[0-5]\d$/.test(field);
+  const isValidField = (key: string, field: unknown): boolean => {
+    if (
+      key === "TradeComment" &&
+      panel === "hedgingtrap" &&
+      key in contract.defaults
+    )
+      return (
+        typeof field === "string" && field.length >= 1 && field.length <= 64
+      );
+    if (key === "JamTrading" && key in contract.defaults)
+      return typeof field === "boolean";
+    if (
+      (key === "JamMulai" || key === "JamSelesai") &&
+      key in contract.defaults
+    )
+      return isHHMM(field);
+    if (typeof field !== "number" || !Number.isFinite(field)) return false;
+    const isLegacyKey =
+      acceptsLegacyTrendTime && Object.hasOwn(legacyTrendTimeRanges, key);
+    const range = isLegacyKey
+      ? legacyTrendTimeRanges[key]
+      : contract.ranges[key];
+    const isInteger = contract.integerKeys.includes(key) || isLegacyKey;
+    return Boolean(
+      (key in contract.defaults || isLegacyKey) &&
+        range &&
+        field >= range[0] &&
+        field <= range[1] &&
+        (!isInteger || Number.isInteger(field))
+    );
+  };
   if (
     entries.length === 0 ||
-    entries.length > Object.keys(contract.defaults).length
-  )
-    return false;
-  if (
-    entries.some(([key, field]) => {
-      if (!(key in contract.defaults)) return true;
-      if (key === "TradeComment" && panel === "hedgingtrap")
-        return (
-          typeof field !== "string" || field.length < 1 || field.length > 64
-        );
-      if (typeof field !== "number" || !Number.isFinite(field)) return true;
-      const range = contract.ranges[key];
-      return (
-        field < range[0] ||
-        field > range[1] ||
-        (contract.integerKeys.includes(key) && !Number.isInteger(field))
-      );
-    })
+    entries.length >
+      Object.keys(contract.defaults).length +
+        (acceptsLegacyTrendTime ? 5 : 0) ||
+    entries.some(([key, field]) => !isValidField(key, field))
   )
     return false;
   return (
@@ -310,6 +345,17 @@ export function isLegacyTrendConfig(value: unknown): value is EaConfig {
 }
 
 export function panelConfig(panel: EaPanel, saved?: EaConfig | null): EaConfig {
+  const legacyTime = (hour?: EaConfigValue, minute?: EaConfigValue) =>
+    typeof hour === "number" &&
+    typeof minute === "number" &&
+    Number.isInteger(hour) &&
+    Number.isInteger(minute) &&
+    hour >= 0 &&
+    hour <= 23 &&
+    minute >= 0 &&
+    minute <= 59
+      ? `${String(hour).padStart(2, "0")}:${String(minute).padStart(2, "0")}`
+      : undefined;
   const legacyTrendValues: EaConfig =
     panel === "trend-by-capik" && saved
       ? {
@@ -322,6 +368,15 @@ export function panelConfig(panel: EaPanel, saved?: EaConfig | null): EaConfig {
           UseTrailing: saved.UseTrailing ?? saved.ModeTrailing,
           DisplayCurrency: saved.DisplayCurrency ?? saved.MataUangTampilan,
           USDIDRRate: saved.USDIDRRate ?? saved.KursUSD_IDR,
+          JamTrading:
+            saved.JamTrading ??
+            (saved.UseTimer === undefined
+              ? undefined
+              : saved.UseTimer === true || saved.UseTimer === 1),
+          JamMulai:
+            saved.JamMulai ?? legacyTime(saved.StartHour, saved.StartMinute),
+          JamSelesai:
+            saved.JamSelesai ?? legacyTime(saved.EndHour, saved.EndMinute),
         }
       : {};
   return Object.fromEntries(

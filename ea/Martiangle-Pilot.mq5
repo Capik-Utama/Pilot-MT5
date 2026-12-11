@@ -58,6 +58,11 @@ input int        InputMulaiTrailingPoin = 1250;
 input int        InputKunciProfitPoin    = 1000;
 input int        InputLangkahTrailingPoin  = 250;
 
+input group "== Jam Trading (Waktu Server Broker) =="
+input bool JamTrading = true;
+input string JamMulai = "01:00";
+input string JamSelesai = "23:00";
+
 // Runtime values mirrored from the MT5 inputs and optionally updated from the dashboard.
 ENUM_TRADE_MODE ModePerdagangan = InputModePerdagangan;
 ENUM_DISPLAY_CURRENCY MataUangTampilan = InputMataUangTampilan;
@@ -79,6 +84,12 @@ ENUM_TS_MODE ModeTrailing = InputModeTrailing;
 int MulaiTrailingPoin = InputMulaiTrailingPoin;
 int KunciProfitPoin = InputKunciProfitPoin;
 int LangkahTrailingPoin = InputLangkahTrailingPoin;
+bool RuntimeJamTrading = true;
+bool RuntimeJamConfigValid = true;
+string RuntimeJamMulai = "01:00";
+string RuntimeJamSelesai = "23:00";
+string LastOrderBlockedReason = "";
+string LastTradingHoursBlockLogReason = "";
 
 CTrade trade;
 double VSL_BuyPrice = 0, VSL_SellPrice = 0;
@@ -156,6 +167,10 @@ string PilotIntervalInputKey();
 bool PilotIntervalInputsStored();
 bool PilotIntervalInputsChanged();
 void PilotRememberIntervalInputs();
+bool PilotValidTradingTime(const string value);
+bool PilotTradingHoursAllows(string &reason);
+bool PilotJsonHasKey(const string json, const string key);
+bool PilotJsonBooleanValid(const string json, const string key);
 string PilotConfigJson(const bool fromInputs);
 string PilotConfigStateFile();
 string PilotReadConfigState();
@@ -191,7 +206,12 @@ int OnInit() {
    ModeTrailing = InputModeTrailing;
    MulaiTrailingPoin = InputMulaiTrailingPoin;
    KunciProfitPoin = InputKunciProfitPoin;
-   LangkahTrailingPoin = InputLangkahTrailingPoin;   InputConfigSnapshot = PilotConfigJson(true);
+   LangkahTrailingPoin = InputLangkahTrailingPoin;
+   RuntimeJamTrading = JamTrading;
+   RuntimeJamMulai = JamMulai;
+   RuntimeJamSelesai = JamSelesai;
+   RuntimeJamConfigValid = !JamTrading || (PilotValidTradingTime(JamMulai) && PilotValidTradingTime(JamSelesai));
+   InputConfigSnapshot = PilotConfigJson(true);
    ResetTime = (datetime)SeriesInfoInteger(_Symbol, PERIOD_D1, SERIES_LASTBAR_DATE);
    LastDayReset = ResetTime;
    trade.LogLevel(LOG_LEVEL_NO);
@@ -748,6 +768,68 @@ bool PilotJsonBool(const string json, const string key, const bool fallback) {
    return StringSubstr(json, p, 4) == "true";
 }
 
+bool PilotJsonHasKey(const string json, const string key) {
+   return StringFind(json, "\"" + key + "\"") >= 0;
+}
+
+bool PilotJsonBooleanValid(const string json, const string key) {
+   string needle = "\"" + key + "\"";
+   int p = StringFind(json, needle);
+   if(p < 0) return false;
+   p = StringFind(json, ":", p + StringLen(needle));
+   if(p < 0) return false;
+   p++;
+   while(p < StringLen(json) && (StringGetCharacter(json, p) == 32 || StringGetCharacter(json, p) == 9 || StringGetCharacter(json, p) == 10 || StringGetCharacter(json, p) == 13)) p++;
+   string value = StringSubstr(json, p, 5);
+   if(StringSubstr(value, 0, 4) == "true") p += 4;
+   else if(value == "false") p += 5;
+   else return false;
+   while(p < StringLen(json) && (StringGetCharacter(json, p) == 32 || StringGetCharacter(json, p) == 9 || StringGetCharacter(json, p) == 10 || StringGetCharacter(json, p) == 13)) p++;
+   return p >= StringLen(json) || StringGetCharacter(json, p) == 44 || StringGetCharacter(json, p) == 125;
+}
+
+bool PilotValidTradingTime(const string value) {
+   if(StringLen(value) != 5 || StringGetCharacter(value, 2) != 58) return false;
+   for(int i = 0; i < 5; i++) {
+      if(i == 2) continue;
+      ushort c = (ushort)StringGetCharacter(value, i);
+      if(c < 48 || c > 57) return false;
+   }
+   int hour = (int)StringToInteger(StringSubstr(value, 0, 2));
+   int minute = (int)StringToInteger(StringSubstr(value, 3, 2));
+   return hour >= 0 && hour <= 23 && minute >= 0 && minute <= 59;
+}
+
+bool PilotTradingHoursAllows(string &reason) {
+   reason = "";
+   if(!RuntimeJamConfigValid) {
+      reason = "Trading hours blocked: invalid trading-hours configuration; provide valid JamMulai/JamSelesai and JamTrading JSON boolean.";
+      return false;
+   }
+   if(!RuntimeJamTrading) return true;
+   if(!PilotValidTradingTime(RuntimeJamMulai) || !PilotValidTradingTime(RuntimeJamSelesai)) {
+      reason = "Trading hours blocked: invalid JamMulai/JamSelesai; expected HH:MM (00:00-23:59).";
+      return false;
+   }
+   int startMinutes = (int)StringToInteger(StringSubstr(RuntimeJamMulai, 0, 2)) * 60 + (int)StringToInteger(StringSubstr(RuntimeJamMulai, 3, 2));
+   int endMinutes = (int)StringToInteger(StringSubstr(RuntimeJamSelesai, 0, 2)) * 60 + (int)StringToInteger(StringSubstr(RuntimeJamSelesai, 3, 2));
+   if(startMinutes == endMinutes) return true;
+
+   MqlDateTime serverTime;
+   datetime now = TimeCurrent();
+   if(now <= 0 || !TimeToStruct(now, serverTime)) {
+      reason = "Trading hours blocked: broker/server time is unavailable.";
+      return false;
+   }
+   int currentMinutes = serverTime.hour * 60 + serverTime.min;
+   bool allowed = (startMinutes < endMinutes)
+      ? (currentMinutes >= startMinutes && currentMinutes < endMinutes)
+      : (currentMinutes >= startMinutes || currentMinutes < endMinutes);
+   if(!allowed)
+      reason = StringFormat("Trading hours blocked: broker time %02d:%02d is outside %s-%s (start inclusive, end exclusive).", serverTime.hour, serverTime.min, RuntimeJamMulai, RuntimeJamSelesai);
+   return allowed;
+}
+
 string PilotJsonObject(const string json, const string key) {
    string needle = "\"" + key + "\"";
    int p = StringFind(json, needle);
@@ -780,6 +862,9 @@ string PilotConfigJson(const bool fromInputs) {
       ",\"MulaiTrailingPoin\":" + IntegerToString(fromInputs ? InputMulaiTrailingPoin : MulaiTrailingPoin) +
       ",\"KunciProfitPoin\":" + IntegerToString(fromInputs ? InputKunciProfitPoin : KunciProfitPoin) +
       ",\"LangkahTrailingPoin\":" + IntegerToString(fromInputs ? InputLangkahTrailingPoin : LangkahTrailingPoin) +
+      ",\"JamTrading\":" + ((fromInputs ? JamTrading : RuntimeJamTrading) ? "true" : "false") +
+      ",\"JamMulai\":\"" + PilotJsonEscape(fromInputs ? JamMulai : RuntimeJamMulai) + "\"" +
+      ",\"JamSelesai\":\"" + PilotJsonEscape(fromInputs ? JamSelesai : RuntimeJamSelesai) + "\"" +
       "}";
 }
 
@@ -840,6 +925,9 @@ bool PilotRestoreConfigState() {
    if(PilotJsonNumber(savedInputs, "MulaiTrailingPoin", -1) != InputMulaiTrailingPoin) MulaiTrailingPoin = InputMulaiTrailingPoin;
    if(PilotJsonNumber(savedInputs, "KunciProfitPoin", -1) != InputKunciProfitPoin) KunciProfitPoin = InputKunciProfitPoin;
    if(PilotJsonNumber(savedInputs, "LangkahTrailingPoin", -1) != InputLangkahTrailingPoin) LangkahTrailingPoin = InputLangkahTrailingPoin;
+   if(PilotJsonHasKey(savedInputs, "JamTrading") && PilotJsonBooleanValid(savedInputs, "JamTrading") && PilotJsonBool(savedInputs, "JamTrading", RuntimeJamTrading) != JamTrading) RuntimeJamTrading = JamTrading;
+   if(PilotJsonHasKey(savedInputs, "JamMulai") && PilotValidTradingTime(PilotJsonString(savedInputs, "JamMulai")) && PilotJsonString(savedInputs, "JamMulai") != JamMulai) RuntimeJamMulai = JamMulai;
+   if(PilotJsonHasKey(savedInputs, "JamSelesai") && PilotValidTradingTime(PilotJsonString(savedInputs, "JamSelesai")) && PilotJsonString(savedInputs, "JamSelesai") != JamSelesai) RuntimeJamSelesai = JamSelesai;
    if(MataUangTampilan == MATA_CENT) CurrentCurrencyMode = 1;
    else if(MataUangTampilan == MATA_IDR) CurrentCurrencyMode = 2;
    else CurrentCurrencyMode = 0;
@@ -850,6 +938,35 @@ bool PilotRestoreConfigState() {
 }
 
 bool PilotApplyConfig(const string json) {
+   bool nextJamTrading = RuntimeJamTrading;
+   string nextJamMulai = RuntimeJamMulai;
+   string nextJamSelesai = RuntimeJamSelesai;
+   bool hasJamSetting = PilotJsonHasKey(json, "JamTrading") || PilotJsonHasKey(json, "JamMulai") || PilotJsonHasKey(json, "JamSelesai");
+   if(PilotJsonHasKey(json, "JamTrading")) {
+      if(!PilotJsonBooleanValid(json, "JamTrading")) {
+         RuntimeJamConfigValid = false;
+         return false;
+      }
+      nextJamTrading = PilotJsonBool(json, "JamTrading", RuntimeJamTrading);
+   }
+   if(PilotJsonHasKey(json, "JamMulai")) {
+      nextJamMulai = PilotJsonString(json, "JamMulai");
+      if(!PilotValidTradingTime(nextJamMulai)) {
+         RuntimeJamConfigValid = false;
+         return false;
+      }
+   }
+   if(PilotJsonHasKey(json, "JamSelesai")) {
+      nextJamSelesai = PilotJsonString(json, "JamSelesai");
+      if(!PilotValidTradingTime(nextJamSelesai)) {
+         RuntimeJamConfigValid = false;
+         return false;
+      }
+   }
+   RuntimeJamTrading = nextJamTrading;
+   RuntimeJamMulai = nextJamMulai;
+   RuntimeJamSelesai = nextJamSelesai;
+   if(hasJamSetting) RuntimeJamConfigValid = true;
    ModePerdagangan = (ENUM_TRADE_MODE)PilotJsonNumber(json, "ModePerdagangan", ModePerdagangan);
    MataUangTampilan = (ENUM_DISPLAY_CURRENCY)PilotJsonNumber(json, "MataUangTampilan", MataUangTampilan);
    KursUSD_IDR = PilotJsonNumber(json, "KursUSD_IDR", KursUSD_IDR);
@@ -1109,7 +1226,7 @@ void PilotPollCommands() {
    bool success = false;
    if(action == "config") {
       success = payload != "" && PilotApplyConfig(payload);
-      result = success ? "Konfigurasi remote diterapkan." : "Payload konfigurasi tidak valid.";
+      result = success ? "Konfigurasi remote diterapkan." : "Payload konfigurasi tidak valid; nilai waktu harus HH:MM yang valid dan JamTrading harus boolean JSON.";
    } else if(action == "manual") {
       PilotUserSelectedAuto = false;
       isAutoTradingActive = false;
@@ -1123,7 +1240,7 @@ void PilotPollCommands() {
    } else if(action == "buy" || action == "sell") {
       bool isBuy = action == "buy";
       success = OpenOrder(isBuy ? ORDER_TYPE_BUY : ORDER_TYPE_SELL, LotAwal, isBuy ? MagicBeli : MagicJual);
-      result = success ? StringFormat("Order %s dikirim dengan lot awal %.2f.", isBuy ? "BUY" : "SELL", LotAwal) : "Order ditolak broker; periksa log MT5.";
+      result = success ? StringFormat("Order %s dikirim dengan lot awal %.2f.", isBuy ? "BUY" : "SELL", LotAwal) : (LastOrderBlockedReason != "" ? LastOrderBlockedReason : "Order ditolak broker; periksa log MT5.");
    } else if(action == "reset") {
       IsStoppedByTarget = false;
       ResetTime = TimeCurrent();
@@ -1201,21 +1318,28 @@ void OnTick() {
    CheckStopLossPerDirection();
 
    if(!IsStoppedByTarget && !IsStopLossCooldownActive() && isAutoTradingActive) {
-      // Start a completely new basket when there are no positions.
-      if(!HasOpenPositions()) {
-         CheckInitialEntry();
-      }
-      else {
-         // IMPORTANT: manage each direction independently. If BUY has
-         // closed while SELL remains open (or vice versa), immediately
-         // re-enter the closed direction instead of waiting for the whole
-         // basket to become empty.
-         bool reentered = CheckDirectionReEntry();
+      string hoursReason = "";
+      if(!PilotTradingHoursAllows(hoursReason)) {
+         if(hoursReason != LastTradingHoursBlockLogReason) Print("MT5 Pilot: ", hoursReason);
+         LastTradingHoursBlockLogReason = hoursReason;
+      } else {
+         LastTradingHoursBlockLogReason = "";
+         // Start a completely new basket when there are no positions.
+         if(!HasOpenPositions()) {
+            CheckInitialEntry();
+         }
+         else {
+            // IMPORTANT: manage each direction independently. If BUY has
+            // closed while SELL remains open (or vice versa), immediately
+            // re-enter the closed direction instead of waiting for the whole
+            // basket to become empty.
+            bool reentered = CheckDirectionReEntry();
 
-         // Do not layer on the same tick that a closed direction is
-         // re-entered. The fresh position must get a full grid cycle first.
-         if(!reentered)
-            CheckAndLayer();
+            // Do not layer on the same tick that a closed direction is
+            // re-entered. The fresh position must get a full grid cycle first.
+            if(!reentered)
+               CheckAndLayer();
+         }
       }
    }
 
@@ -1533,6 +1657,15 @@ void BulkCloseDirection(int m) {
 }
 
 bool OpenOrder(ENUM_ORDER_TYPE type, double lot, int magic) {
+   LastOrderBlockedReason = "";
+   string hoursReason = "";
+   if(!PilotTradingHoursAllows(hoursReason)) {
+      LastOrderBlockedReason = hoursReason;
+      if(hoursReason != LastTradingHoursBlockLogReason) Print("MT5 Pilot: ", hoursReason);
+      LastTradingHoursBlockLogReason = hoursReason;
+      return false;
+   }
+   LastTradingHoursBlockLogReason = "";
    double p = (type == ORDER_TYPE_BUY) ? SymbolInfoDouble(_Symbol, SYMBOL_ASK) : SymbolInfoDouble(_Symbol, SYMBOL_BID);
 
    lot = NormalizeDouble(MathMax(SymbolInfoDouble(_Symbol, SYMBOL_VOLUME_MIN), MathMin(LotMaksimal, MathMin(SymbolInfoDouble(_Symbol, SYMBOL_VOLUME_MAX), lot))), 2);

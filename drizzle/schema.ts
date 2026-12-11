@@ -137,7 +137,7 @@ export const mt5Accounts = pgTable(
     pollIntervalMs: integer("poll_interval_ms").default(1000).notNull(),
     telemetryIntervalMs: integer("telemetry_interval_ms").default(1000).notNull(),
     intervalsConfigured: boolean("intervals_configured").default(false).notNull(),
-    eaConfig: jsonb("ea_config").$type<Record<string, number> | null>(),
+    eaConfig: jsonb("ea_config").$type<Record<string, number | string | boolean> | null>(),
     createdAt: timestamp("created_at", { withTimezone: true })
       .defaultNow()
       .notNull(),

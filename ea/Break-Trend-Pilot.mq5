@@ -54,12 +54,10 @@ input group "=== Pengaturan Mata Uang Panel ==="
 input ENUM_DISPLAY_CURRENCY InpDisplayCurrency = CURR_IDR; // Default mata uang panel
 input double    InpUSDIDRRate     = 18000.0; // Kurs USD ke IDR
 
-input group "== Pengaturan Waktu (SERVER TIME) =="
-input bool   InpUseTimer      = false;
-input int    InpStartHour     = 0;
-input int    InpStartMinute   = 0;
-input int    InpEndHour       = 22;
-input int    InpEndMinute     = 0;
+input group "== Pengaturan Jam Trading (SERVER TIME) =="
+input bool   JamTrading = true;
+input string JamMulai = "01:00";
+input string JamSelesai = "23:00";
 
 // --- GLOBAL VARIABLES ---
 CTrade         trade;
@@ -94,11 +92,9 @@ double BT_TrailingStartUSD = 0.0;
 double BT_TrailingStepUSD = 0.0;
 double BT_USDIDRRate = 0.0;
 ulong  BT_MagicNumber = 0;
-bool   BT_UseTimer = false;
-int    BT_StartHour = 0;
-int    BT_StartMinute = 0;
-int    BT_EndHour = 23;
-int    BT_EndMinute = 0;
+bool   BT_JamTrading = true;
+string BT_JamMulai = "01:00";
+string BT_JamSelesai = "23:00";
 int PilotTelemetryIntervalMs = 500;
 int PilotPollingIntervalMs = 1000;
 uint LastPilotTelemetryAt = 0;
@@ -127,6 +123,7 @@ bool ProcessGlobalTP_SL();
 void CheckFillingMode();
 void ClosePositionAsync(ulong ticket);
 bool IsTradingTime();
+bool ParseTradingTime(const string value, int &minutes);
 bool IsCentAccount();
 bool IsBalanceSufficient();
 bool EnforceAccountHealthLock();
@@ -255,22 +252,40 @@ void CheckFillingMode()
 //+------------------------------------------------------------------+
 bool IsTradingTime()
 {
-   if(!BT_UseTimer) return true; // Bypass jika timer tidak diaktifkan
+   if(!BT_JamTrading) return true; // Bypass jika jadwal tidak diaktifkan
 
-   int startMinutes = BT_StartHour * 60 + BT_StartMinute;
-   int endMinutes = BT_EndHour * 60 + BT_EndMinute;
+   int startMinutes = 0;
+   int endMinutes = 0;
+   if(!ParseTradingTime(BT_JamMulai, startMinutes) ||
+      !ParseTradingTime(BT_JamSelesai, endMinutes)) return false;
    
    MqlDateTime dt;
    TimeToStruct(TimeCurrent(), dt);
    int currentMinutes = dt.hour * 60 + dt.min;
    
-   if (startMinutes < endMinutes) {
+   if(startMinutes < endMinutes) {
        return (currentMinutes >= startMinutes && currentMinutes < endMinutes);
-   } else if (startMinutes > endMinutes) {
+   } else if(startMinutes > endMinutes) {
        return (currentMinutes >= startMinutes || currentMinutes < endMinutes);
    } else {
        return true; // 24 jam jika jam start dan end sama
    }
+}
+
+bool ParseTradingTime(const string value, int &minutes)
+{
+   if(StringLen(value) != 5 || StringGetCharacter(value, 2) != 58) return false;
+   for(int i = 0; i < 5; i++)
+   {
+      if(i == 2) continue;
+      ushort ch = (ushort)StringGetCharacter(value, i);
+      if(ch < 48 || ch > 57) return false;
+   }
+   int hour = (int)StringToInteger(StringSubstr(value, 0, 2));
+   int minute = (int)StringToInteger(StringSubstr(value, 3, 2));
+   if(hour < 0 || hour > 23 || minute < 0 || minute > 59) return false;
+   minutes = hour * 60 + minute;
+   return true;
 }
 
 //+------------------------------------------------------------------+
@@ -398,11 +413,9 @@ int OnInit()
    BT_TrailingStepUSD = InpTrailingStepPoint;
    BT_USDIDRRate = InpUSDIDRRate;
    BT_MagicNumber = InpMagicNumber;
-   BT_UseTimer = InpUseTimer;
-   BT_StartHour = InpStartHour;
-   BT_StartMinute = InpStartMinute;
-   BT_EndHour = InpEndHour;
-   BT_EndMinute = InpEndMinute;
+   BT_JamTrading = JamTrading;
+   BT_JamMulai = JamMulai;
+   BT_JamSelesai = JamSelesai;
    trade.SetExpertMagicNumber(BT_MagicNumber);
    CheckFillingMode();
    
@@ -757,7 +770,7 @@ void OnTick()
    double ask = SymbolInfoDouble(_Symbol, SYMBOL_ASK);
    
    // Pengecekan pemicu Virtual Grid Internal
-   if(isAutoTradingActive && ask > 0 && bid > 0)
+   if(isAutoTradingActive && IsTradingTime() && ask > 0 && bid > 0)
    {
       int totalLevels = ArraySize(gridLevels);
       for(int i = 0; i < totalLevels; i++)
@@ -969,6 +982,7 @@ bool CloseProfitablePositions(string &result)
 //+------------------------------------------------------------------+
 void PlaceInitialGrid()
 {
+   if(!IsTradingTime()) return;
    if(!IsBalanceSufficient()) return;
    if(GetActivePositionCount() > 0 || GetPendingOrderCount() > 0) return;
 
@@ -1263,6 +1277,38 @@ string PilotJsonString(const string json,const string key)
 {
    string n="\""+key+"\""; int p=StringFind(json,n); if(p<0)return ""; p=StringFind(json,":",p+StringLen(n)); if(p<0)return ""; p++; while(p<StringLen(json)&&(StringGetCharacter(json,p)==32||StringGetCharacter(json,p)==9))p++; if(p>=StringLen(json)||StringGetCharacter(json,p)!=34)return ""; p++; string v=""; bool esc=false; for(int i=p;i<StringLen(json);i++){ushort c=(ushort)StringGetCharacter(json,i); if(esc){if(c==34||c==92||c==47)v+=ShortToString(c); else if(c==110)v+="\n"; else if(c==114)v+="\r"; else if(c==116)v+="\t"; esc=false;} else if(c==92)esc=true; else if(c==34)return v; else v+=ShortToString(c);} return "";
 }
+bool PilotJsonHasKey(const string json, const string key)
+{
+   string name = "\"" + key + "\"";
+   int position = StringFind(json, name);
+   if(position < 0) return false;
+   position = StringFind(json, ":", position + StringLen(name));
+   return position >= 0;
+}
+bool PilotJsonBoolean(const string json, const string key, const bool fallback, bool &valid)
+{
+   valid = true;
+   if(!PilotJsonHasKey(json, key)) return fallback;
+   string name = "\"" + key + "\"";
+   int position = StringFind(json, name);
+   position = StringFind(json, ":", position + StringLen(name)) + 1;
+   while(position < StringLen(json) &&
+         (StringGetCharacter(json, position) == 32 || StringGetCharacter(json, position) == 9 ||
+          StringGetCharacter(json, position) == 10 || StringGetCharacter(json, position) == 13)) position++;
+   string token = "";
+   if(StringSubstr(json, position, 4) == "true") token = "true";
+   else if(StringSubstr(json, position, 5) == "false") token = "false";
+   if(token != "")
+   {
+      int end = position + StringLen(token);
+      if(end >= StringLen(json) || StringGetCharacter(json, end) == 32 ||
+         StringGetCharacter(json, end) == 9 || StringGetCharacter(json, end) == 10 ||
+         StringGetCharacter(json, end) == 13 || StringGetCharacter(json, end) == 44 ||
+         StringGetCharacter(json, end) == 125) return token == "true";
+   }
+   valid = false;
+   return fallback;
+}
 double PilotJsonNumber(const string json,const string key,const double fallback)
 {
    string n="\""+key+"\""; int p=StringFind(json,n); if(p<0)return fallback; p=StringFind(json,":",p+StringLen(n)); if(p<0)return fallback; p++; while(p<StringLen(json)&&(StringGetCharacter(json,p)==32||StringGetCharacter(json,p)==9))p++; int e=StringFind(json,",",p); if(e<0)e=StringFind(json,"}",p); if(e<0)return fallback; return StringToDouble(StringSubstr(json,p,e-p));
@@ -1285,11 +1331,9 @@ string PilotConfigJson()
       ",\"TrailingStepUSD\":"+DoubleToString(BT_TrailingStepUSD,8)+
       ",\"DisplayCurrency\":"+IntegerToString(CurrentCurrencyMode)+
       ",\"USDIDRRate\":"+DoubleToString(BT_USDIDRRate,8)+
-      ",\"UseTimer\":"+(BT_UseTimer?"1":"0")+
-      ",\"StartHour\":"+IntegerToString(BT_StartHour)+
-      ",\"StartMinute\":"+IntegerToString(BT_StartMinute)+
-      ",\"EndHour\":"+IntegerToString(BT_EndHour)+
-      ",\"EndMinute\":"+IntegerToString(BT_EndMinute)+"}";
+      ",\"JamTrading\":"+(BT_JamTrading?"true":"false")+
+      ",\"JamMulai\":\""+PilotJsonEscape(BT_JamMulai)+"\""+
+      ",\"JamSelesai\":\""+PilotJsonEscape(BT_JamSelesai)+"\"}";
 }
 string PilotConfigStateFile()
 {
@@ -1326,17 +1370,49 @@ bool PilotApplyConfig(const string json)
    double trailingStep=PilotJsonNumber(json,"TrailingStepUSD",BT_TrailingStepUSD);
    double rate=PilotJsonNumber(json,"USDIDRRate",PilotJsonNumber(json,"KursUSD_IDR",BT_USDIDRRate));
    int currency=(int)PilotJsonNumber(json,"DisplayCurrency",PilotJsonNumber(json,"MataUangTampilan",CurrentCurrencyMode));
-   bool useTimer=PilotJsonNumber(json,"UseTimer",BT_UseTimer?1:0)>0.5;
-   int startHour=(int)PilotJsonNumber(json,"StartHour",BT_StartHour);
-   int startMinute=(int)PilotJsonNumber(json,"StartMinute",BT_StartMinute);
-   int endHour=(int)PilotJsonNumber(json,"EndHour",BT_EndHour);
-   int endMinute=(int)PilotJsonNumber(json,"EndMinute",BT_EndMinute);
+   bool jamTradingValid=true;
+   bool jamTrading=PilotJsonBoolean(json,"JamTrading",BT_JamTrading,jamTradingValid);
+   if(!jamTradingValid) return false;
+   if(!PilotJsonHasKey(json,"JamTrading") && PilotJsonHasKey(json,"UseTimer"))
+   {
+      bool legacyTimerValid=true;
+      bool legacyTimer=PilotJsonBoolean(json,"UseTimer",BT_JamTrading,legacyTimerValid);
+      jamTrading=legacyTimerValid ? legacyTimer :
+         (PilotJsonNumber(json,"UseTimer",BT_JamTrading?1:0)>0.5);
+   }
+   string jamMulai=BT_JamMulai;
+   string jamSelesai=BT_JamSelesai;
+   int currentStartMinutes=0, currentEndMinutes=0;
+   bool currentStartValid=ParseTradingTime(BT_JamMulai,currentStartMinutes);
+   bool currentEndValid=ParseTradingTime(BT_JamSelesai,currentEndMinutes);
+   if(PilotJsonHasKey(json,"JamMulai")) jamMulai=PilotJsonString(json,"JamMulai");
+   else if(PilotJsonHasKey(json,"StartHour") || PilotJsonHasKey(json,"StartMinute"))
+   {
+      if((!PilotJsonHasKey(json,"StartHour") || !PilotJsonHasKey(json,"StartMinute")) && !currentStartValid)
+         return false;
+      int startHour=(int)PilotJsonNumber(json,"StartHour",currentStartMinutes/60);
+      int startMinute=(int)PilotJsonNumber(json,"StartMinute",currentStartMinutes%60);
+      if(startHour<0||startHour>23||startMinute<0||startMinute>59) return false;
+      jamMulai=StringFormat("%02d:%02d",startHour,startMinute);
+   }
+   if(PilotJsonHasKey(json,"JamSelesai")) jamSelesai=PilotJsonString(json,"JamSelesai");
+   else if(PilotJsonHasKey(json,"EndHour") || PilotJsonHasKey(json,"EndMinute"))
+   {
+      if((!PilotJsonHasKey(json,"EndHour") || !PilotJsonHasKey(json,"EndMinute")) && !currentEndValid)
+         return false;
+      int endHour=(int)PilotJsonNumber(json,"EndHour",currentEndMinutes/60);
+      int endMinute=(int)PilotJsonNumber(json,"EndMinute",currentEndMinutes%60);
+      if(endHour<0||endHour>23||endMinute<0||endMinute>59) return false;
+      jamSelesai=StringFormat("%02d:%02d",endHour,endMinute);
+   }
+   int parsedStartMinutes=0, parsedEndMinutes=0;
+   if(!ParseTradingTime(jamMulai,parsedStartMinutes) || !ParseTradingTime(jamSelesai,parsedEndMinutes))
+      return false;
    if(gridDistance<0||gridDistance>1000000||maxLevels<1||maxLevels>10000||
       startLot<=0||startLot>1000||lotMultiplier<=0||lotMultiplier>100||
       magic>2147483647||
       basketSL<0||basketSL>1e12||target<0||target>1e12||trailingStart<0||trailingStart>1e12||
-      trailingStep<0||trailingStep>1e12||rate<0.0001||rate>1e9||currency<0||currency>2||
-      startHour<0||startHour>23||startMinute<0||startMinute>59||endHour<0||endHour>23||endMinute<0||endMinute>59)
+      trailingStep<0||trailingStep>1e12||rate<0.0001||rate>1e9||currency<0||currency>2)
       return false;
    if(magic!=BT_MagicNumber&&(PositionsTotal()>0||OrdersTotal()>0))
    {
@@ -1347,8 +1423,8 @@ bool PilotApplyConfig(const string json)
    BT_LotMultiplier=lotMultiplier;
    BT_BasketSL_USD=basketSL; BT_TargetProfitUSD=target;
    BT_UseTrailing=useTrailing; BT_TrailingStartUSD=trailingStart; BT_TrailingStepUSD=trailingStep;
-   BT_USDIDRRate=rate; BT_MagicNumber=magic; BT_UseTimer=useTimer;
-   BT_StartHour=startHour; BT_StartMinute=startMinute; BT_EndHour=endHour; BT_EndMinute=endMinute;
+   BT_USDIDRRate=rate; BT_MagicNumber=magic;
+   BT_JamTrading=jamTrading; BT_JamMulai=jamMulai; BT_JamSelesai=jamSelesai;
    CurrentCurrencyMode=currency; InpUsdToIdr=BT_USDIDRRate;
    trade.SetExpertMagicNumber(BT_MagicNumber);
    EnforceAccountHealthLock(); PilotSaveConfigState(); RefreshDashboardUI(); return true;
@@ -1511,6 +1587,12 @@ double NormalizePilotOrderVolume(const double requestedLot)
 bool OpenPilotMarketPosition(const bool isBuy, string &result)
 {
    string side = isBuy ? "BUY" : "SELL";
+   if(!IsTradingTime())
+   {
+      result = "Order " + side + " diblokir: di luar jam trading yang diizinkan (waktu server broker).";
+      Print("MT5 Pilot: ", result);
+      return false;
+   }
    double volume = NormalizePilotOrderVolume(BT_StartLot);
    if(volume <= 0.0)
    {

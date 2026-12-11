@@ -51,7 +51,7 @@ type Action =
   | "close_profit"
   | "close_all"
   | "reset";
-type EaConfigValue = number | string | "";
+type EaConfigValue = number | string | boolean | "";
 type EaConfig = Record<string, EaConfigValue>;
 type Account = {
   id: string;
@@ -2952,7 +2952,8 @@ ${serializedBody ?? ""}`).byteLength;
             </div>
             <p>
               Perubahan parameter dikirim ke EA melalui antrean aman. EA harus
-              online untuk menerima konfigurasi.
+              online untuk menerima konfigurasi. Jam trading mengikuti waktu
+              server broker MT5, bukan waktu lokal perangkat.
             </p>
             <form onSubmit={saveConfig}>
               <div className="pilot-config-grid">
@@ -2960,10 +2961,21 @@ ${serializedBody ?? ""}`).byteLength;
                   ([key, label, kind, options]) => (
                     <label
                       key={key}
-                      className={undefined}
+                      className={kind === "toggle" ? "pilot-config-toggle-field" : undefined}
                     >
                       {label}
-                      {kind === "select" ? (
+                      {kind === "toggle" ? (
+                        <input
+                          type="checkbox"
+                          checked={editingConfig[key] === true}
+                          onChange={event =>
+                            setEditingConfig(current => ({
+                              ...current,
+                              [key]: event.target.checked,
+                            }))
+                          }
+                        />
+                      ) : kind === "select" ? (
                         <select
                           value={Number(editingConfig[key])}
                           onChange={event =>
@@ -2981,14 +2993,20 @@ ${serializedBody ?? ""}`).byteLength;
                         </select>
                       ) : (
                         <input
-                          type={kind === "text" ? "text" : "number"}
+                          type={
+                            kind === "text"
+                              ? "text"
+                              : kind === "time"
+                                ? "time"
+                                : "number"
+                          }
                           step={kind === "number" ? "any" : undefined}
                           maxLength={kind === "text" ? 64 : undefined}
                           required
                           value={
                             editingConfig[key] === ""
                               ? ""
-                              : kind === "text"
+                              : kind === "text" || kind === "time"
                                 ? String(editingConfig[key] ?? "")
                                 : Number(editingConfig[key])
                           }
@@ -2998,7 +3016,7 @@ ${serializedBody ?? ""}`).byteLength;
                               [key]:
                                 event.target.value === ""
                                   ? ""
-                                  : kind === "text"
+                                  : kind === "text" || kind === "time"
                                     ? event.target.value
                                     : Number(event.target.value),
                             }))
