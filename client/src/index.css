@@ -3773,6 +3773,44 @@ p {
   }
 }
 
+@media (orientation: landscape) and (max-height: 600px) {
+  .pilot-account-list {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 6px;
+  }
+  .pilot-panel-buttons button {
+    font-size: clamp(8px, 8cqw, 16px);
+  }
+  .pilot-panel-buttons .pilot-currency-row button {
+    font-size: clamp(7px, 7cqw, 16px);
+  }
+  .pilot-panel-metrics > div > span,
+  .pilot-panel-metrics strong {
+    font-size: clamp(7px, 7.5cqw, 14px);
+  }
+  .pilot-panel-metrics .metric-profit > span,
+  .pilot-panel-metrics .metric-profit strong {
+    font-size: clamp(8px, 8.5cqw, 16px);
+  }
+  .pilot-panel-metrics .metric-running,
+  .pilot-panel-metrics .metric-profit {
+    flex-direction: column;
+    align-items: flex-start;
+    justify-content: center;
+    gap: 0;
+  }
+  .pilot-panel-metrics .metric-running strong,
+  .pilot-panel-metrics .metric-profit strong {
+    max-width: 100%;
+    overflow: hidden;
+    text-align: left;
+    text-overflow: clip;
+  }
+  .pilot-reset-row .reset-all {
+    font-size: clamp(8px, 8cqw, 16px);
+  }
+}
+
 /* Header search and account identity outside the MT5 panel card. */
 .pilot-header-search {
   width: clamp(150px, 18vw, 230px);
