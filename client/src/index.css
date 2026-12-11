@@ -3734,7 +3734,7 @@ p {
   .pilot-panel-metrics .metric-running strong,
   .pilot-panel-metrics .metric-profit > span,
   .pilot-panel-metrics .metric-profit strong {
-    font-size: clamp(6px, 6.5cqw, 12px);
+    font-size: 4px;
   }
   .pilot-reset-row {
     padding: 3px 4px 5px;
@@ -3780,7 +3780,7 @@ p {
   .pilot-panel-metrics .metric-running strong,
   .pilot-panel-metrics .metric-profit > span,
   .pilot-panel-metrics .metric-profit strong {
-    font-size: clamp(6px, 6.5cqw, 12px);
+    font-size: 8px;
   }
   .pilot-reset-row .reset-all {
     font-size: clamp(8px, 8cqw, 16px);
@@ -5095,11 +5095,19 @@ p {
 @media (max-width: 650px) {
   .pilot-card-summary .metric-profit > span,
   .pilot-card-summary .metric-profit strong {
-    font-size: 16px;
+    font-size: 4px;
   }
   .pilot-card-summary .metric-running > span,
   .pilot-card-summary .metric-running strong {
-    font-size: 12px;
+    font-size: 4px;
+  }
+}
+@media (orientation: landscape) and (max-height: 600px) {
+  .pilot-card-summary .metric-profit > span,
+  .pilot-card-summary .metric-profit strong,
+  .pilot-card-summary .metric-running > span,
+  .pilot-card-summary .metric-running strong {
+    font-size: 8px;
   }
 }
 
