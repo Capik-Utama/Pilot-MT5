@@ -2435,7 +2435,7 @@ ${serializedBody ?? ""}`).byteLength;
                     : account.auto_safety_status === "warning"
                       ? `AUTO CHECK ${account.auto_safety_failure_count}/3`
                       : account.auto_safety_status === "healthy"
-                        ? "ACCOUNT OK"
+                        ? null
                         : "ACCOUNT CHECK PENDING";
                 const canEditEaConfig = canWrite;
                 const disabled =
@@ -2463,12 +2463,16 @@ ${serializedBody ?? ""}`).byteLength;
                         {account.broker_account_name?.trim() ||
                           "Menunggu nama akun dari EA"}
                       </span>
-                      <span className={`pilot-connection-badge ${online ? "online" : "offline"}`}>
-                        {online ? "TELEMETRY ONLINE" : "TELEMETRY OFFLINE"}
-                      </span>
-                      <span className={`pilot-safety-badge ${account.auto_safety_status}`}>
-                        {autoSafetyLabel}
-                      </span>
+                      {!online && (
+                        <span className="pilot-connection-badge offline">
+                          TELEMETRY OFFLINE
+                        </span>
+                      )}
+                      {autoSafetyLabel && (
+                        <span className={`pilot-safety-badge ${account.auto_safety_status}`}>
+                          {autoSafetyLabel}
+                        </span>
+                      )}
                     </div>
                     <article className="pilot-account-card">
                       <div className="pilot-account-header">
