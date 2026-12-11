@@ -5094,12 +5094,12 @@ p {
 }
 @media (max-width: 650px) {
   .pilot-card-summary .metric-profit > span,
-  .pilot-card-summary .metric-profit strong {
-    font-size: 4px;
-  }
+  .pilot-card-summary .metric-profit strong,
   .pilot-card-summary .metric-running > span,
-  .pilot-card-summary .metric-running strong {
-    font-size: 4px;
+  .pilot-card-summary .metric-running strong,
+  .pilot-card-summary .metric-status > span,
+  .pilot-card-summary .metric-status strong {
+    font-size: 6px;
   }
 }
 @media (orientation: landscape) and (max-height: 600px) {
