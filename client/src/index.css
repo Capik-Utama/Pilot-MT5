@@ -3730,23 +3730,11 @@ p {
   .pilot-panel-metrics strong {
     font-size: clamp(7px, 7.5cqw, 14px);
   }
+  .pilot-panel-metrics .metric-running > span,
+  .pilot-panel-metrics .metric-running strong,
   .pilot-panel-metrics .metric-profit > span,
   .pilot-panel-metrics .metric-profit strong {
-    font-size: clamp(8px, 8.5cqw, 16px);
-  }
-  .pilot-panel-metrics .metric-running,
-  .pilot-panel-metrics .metric-profit {
-    flex-direction: column;
-    align-items: flex-start;
-    justify-content: center;
-    gap: 0;
-  }
-  .pilot-panel-metrics .metric-running strong,
-  .pilot-panel-metrics .metric-profit strong {
-    max-width: 100%;
-    overflow: hidden;
-    text-align: left;
-    text-overflow: clip;
+    font-size: clamp(6px, 6.5cqw, 12px);
   }
   .pilot-reset-row {
     padding: 3px 4px 5px;
@@ -3788,23 +3776,11 @@ p {
   .pilot-panel-metrics strong {
     font-size: clamp(7px, 7.5cqw, 14px);
   }
+  .pilot-panel-metrics .metric-running > span,
+  .pilot-panel-metrics .metric-running strong,
   .pilot-panel-metrics .metric-profit > span,
   .pilot-panel-metrics .metric-profit strong {
-    font-size: clamp(8px, 8.5cqw, 16px);
-  }
-  .pilot-panel-metrics .metric-running,
-  .pilot-panel-metrics .metric-profit {
-    flex-direction: column;
-    align-items: flex-start;
-    justify-content: center;
-    gap: 0;
-  }
-  .pilot-panel-metrics .metric-running strong,
-  .pilot-panel-metrics .metric-profit strong {
-    max-width: 100%;
-    overflow: hidden;
-    text-align: left;
-    text-overflow: clip;
+    font-size: clamp(6px, 6.5cqw, 12px);
   }
   .pilot-reset-row .reset-all {
     font-size: clamp(8px, 8cqw, 16px);
