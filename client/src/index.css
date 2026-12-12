@@ -5104,6 +5104,12 @@ p {
   .pilot-config-footer {
     padding: 7px 8px 9px;
   }
+  .pilot-config-telemetry .metric-running > span,
+  .pilot-config-telemetry .metric-running strong,
+  .pilot-config-telemetry .metric-profit > span,
+  .pilot-config-telemetry .metric-profit strong {
+    font-size: clamp(7px, 7.5cqw, 14px);
+  }
 }
 
 .pilot-card-summary .metric-profit > span {
