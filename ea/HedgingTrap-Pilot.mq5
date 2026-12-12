@@ -122,9 +122,9 @@ void ManageVirtualTrailingLock();
 void CheckBasketTargets();
 void DrawVirtualLines();
 void DeleteVirtualLines();
-void CloseAllAndReset();
+bool CloseAllAndReset();
 void ClosePositionsByDirection(ENUM_POSITION_TYPE posType);
-void ClosePositionBulk(ulong ticket); 
+void ClosePositionBulk(ulong ticket);
 bool PilotClosePositionsMatching(const int direction, const bool profitableOnly, string &result);
 bool PilotCloseProfitablePositions(string &result);
 string FormatCurrency(double amountBase);
@@ -758,23 +758,101 @@ void ClosePositionBulk(ulong ticket)
 }
 
 //+------------------------------------------------------------------+
-//| FUNGSI KONTROL & RESET KELOMPOK                                  |
+//| TUTUP SEMUA POSISI/PENDING ORDER, LALU MULAI SIKLUS BARU          |
 //+------------------------------------------------------------------+
-void CloseAllAndReset()
+bool CloseAllAndReset()
 {
-   for (int i = PositionsTotal() - 1; i >= 0; i--)
+   trade.SetAsyncMode(false);
+   int failures = 0;
+
+   // A close request can change the position list while it is being iterated.
+   // Repeat until the list is empty so no position from the old cycle remains.
+   for(int attempt = 0; attempt < 10; attempt++)
    {
-      ulong ticket = PositionGetTicket(i);
-      if (ticket > 0 && PositionGetString(POSITION_SYMBOL) == _Symbol && PositionGetInteger(POSITION_MAGIC) == HTMagicNumber)
+      for(int i = PositionsTotal() - 1; i >= 0; i--)
       {
-         ClosePositionBulk(ticket); // Eksekusi serentak
+         ulong ticket = PositionGetTicket(i);
+         if(ticket == 0 || !PositionSelectByTicket(ticket)) continue;
+         if(PositionGetString(POSITION_SYMBOL) != _Symbol ||
+            (ulong)PositionGetInteger(POSITION_MAGIC) != HTMagicNumber) continue;
+
+         bool sent = trade.PositionClose(ticket);
+         uint code = trade.ResultRetcode();
+         if(!sent || (code != TRADE_RETCODE_DONE && code != TRADE_RETCODE_DONE_PARTIAL))
+         {
+            failures++;
+            PrintFormat("HedgingTrap Close All gagal menutup posisi %I64u: %u %s",
+                        ticket, code, trade.ResultRetcodeDescription());
+         }
+      }
+
+      // HedgingTrap normally uses virtual hedging, but also remove any managed
+      // pending order so the next cycle always starts from a clean account state.
+      for(int i = OrdersTotal() - 1; i >= 0; i--)
+      {
+         ulong ticket = OrderGetTicket(i);
+         if(ticket == 0 || !OrderSelect(ticket)) continue;
+         if(OrderGetString(ORDER_SYMBOL) != _Symbol ||
+            (ulong)OrderGetInteger(ORDER_MAGIC) != HTMagicNumber) continue;
+
+         bool deleted = trade.OrderDelete(ticket);
+         uint code = trade.ResultRetcode();
+         if(!deleted || code != TRADE_RETCODE_DONE)
+         {
+            failures++;
+            PrintFormat("HedgingTrap Close All gagal menghapus pending order %I64u: %u %s",
+                        ticket, code, trade.ResultRetcodeDescription());
+         }
+      }
+
+      if(GetActivePositionCount() == 0)
+      {
+         bool managedOrderRemains = false;
+         for(int i = OrdersTotal() - 1; i >= 0; i--)
+         {
+            ulong ticket = OrderGetTicket(i);
+            if(ticket > 0 && OrderSelect(ticket) &&
+               OrderGetString(ORDER_SYMBOL) == _Symbol &&
+               (ulong)OrderGetInteger(ORDER_MAGIC) == HTMagicNumber)
+            {
+               managedOrderRemains = true;
+               break;
+            }
+         }
+         if(!managedOrderRemains) break;
+      }
+      Sleep(100);
+   }
+
+   if(GetActivePositionCount() > 0)
+   {
+      Print("HedgingTrap Close All dibatalkan: masih ada posisi lama yang belum tertutup.");
+      return false;
+   }
+   for(int i = OrdersTotal() - 1; i >= 0; i--)
+   {
+      ulong ticket = OrderGetTicket(i);
+      if(ticket > 0 && OrderSelect(ticket) &&
+         OrderGetString(ORDER_SYMBOL) == _Symbol &&
+         (ulong)OrderGetInteger(ORDER_MAGIC) == HTMagicNumber)
+      {
+         Print("HedgingTrap Close All dibatalkan: masih ada pending order lama.");
+         return false;
       }
    }
+
    virtualBuyTriggerPrice     = 0.0;
    virtualSellTriggerPrice    = 0.0;
    virtualHedgingTriggerPrice = 0.0;
    virtualTrailingLockPrice   = 0.0;
+   resetHistoryTime            = TimeCurrent();
+   maxDrawdownToday            = 0.0;
+   isTargetHitStatus           = false;
+   targetHitDay                = -1;
+   PilotResetStatistics();
    DeleteVirtualLines();
+   if(failures > 0) PrintFormat("HedgingTrap Close All selesai setelah retry; kegagalan sementara: %d.", failures);
+   return true;
 }
 
 void ClosePositionsByDirection(ENUM_POSITION_TYPE posType)
