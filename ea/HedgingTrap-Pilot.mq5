@@ -1176,7 +1176,11 @@ void PilotSampleAutoSafety()
       PilotAutoSafetyFailureCount++;
       if(PilotAutoSafetyFailureCount >= PILOT_AUTO_SAFETY_FAILURE_THRESHOLD) {
          PilotAutoSafetyBlocked = true;
-         if(GetActivePositionCount() == 0) DeleteAllPendingOrders();
+         if(GetActivePositionCount() == 0) {
+            virtualBuyTriggerPrice = 0.0;
+            virtualSellTriggerPrice = 0.0;
+            DeleteVirtualLines();
+         }
       }
    }
    PilotUpdateEffectiveMode();
