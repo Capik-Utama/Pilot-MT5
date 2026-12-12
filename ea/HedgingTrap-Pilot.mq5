@@ -31,13 +31,13 @@ input ulong    InpMagicNumber              = 888123;        // Magic Number
 input group "=== Distance & Lot Settings ==="
 input int      InpInitialPendingDistance = 250;              // Jarak Trigger Awal Virtual (poin)
 input double   InpStartLot               = 0.01;            // Lot Awal
-input double   InpLotMultiplier          = 1.5;             // Kelipatan lot Hedging
-input int      InpHedgingDistance        = 500;             // Jarak Hedging Virtual (poin)
+input double   InpLotMultiplier          = 3;             // Kelipatan lot Hedging
+input int      InpHedgingDistance        = 5000;             // Jarak Hedging Virtual (poin)
 
 input group "=== Trailing / SL+ Settings ==="
-input int      InpTrailingAwal           = 1000;             // Trailing Awal (jika tidak ada hedging)
+input int      InpTrailingAwal           = 1250;             // Trailing Awal (jika tidak ada hedging)
 input int      InpTrailingAwalLock       = 250;              // Trailing Awal Lock (jarak kunci dari harga)
-input int      InpTrailingHedging        = 2000;              // Trailing Hedging (jika ada hedging, dari BEP)
+input int      InpTrailingHedging        = 2250;              // Trailing Hedging (jika ada hedging, dari BEP)
 input int      InpTrailingHedgingLock    = 250;              // Trailing Hedging Lock (jarak kunci dari BEP)
 
 input group "=== Risk & Target Settings (USD/USC) ==="
@@ -51,7 +51,7 @@ input ENUM_DISPLAY_CURRENCY InpDisplayCurrency = CURR_IDR; // Default Currency D
 input double   InpUSDIDRRate             = 18000;         // Kurs USD ke IDR
 
 input group "=== Trading Hours (Broker Server Time) ==="
-input bool   JamTrading = true;
+input bool   JamTrading = false;
 input string JamMulai = "01:00";
 input string JamSelesai = "23:00";
 
