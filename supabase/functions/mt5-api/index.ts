@@ -18,7 +18,13 @@ const corsHeaders = {
 const ONLINE_WINDOW_MS = 60_000;
 const COMMAND_TTL_MS = 45_000;
 const actions = new Set(["auto", "manual", "buy", "sell", "close_buy", "close_sell", "close_profit", "close_all", "reset"]);
-const configKeys = new Set(["ModePerdagangan", "MataUangTampilan", "KursUSD_IDR", "MagicBeli", "MagicJual", "LotAwal", "PenggandaLot", "LotMaksimal", "LangkahLayer", "JarakGrid", "JarakTrailingPending", "JenisBatasRugi", "BatasKerugian", "JedaSetelahSLMenit", "TargetHarian", "SetelahTargetTercapai", "ModeTrailing", "MulaiTrailingPoin", "KunciProfitPoin", "LangkahTrailingPoin"]);
+const configKeys = new Set([
+  "GridDistance", "MaxLevels", "StartLot", "LotMultiplier", "MagicNumber",
+  "BasketSL_USD", "TargetProfitUSD", "UseTrailing", "TrailingStartUSD",
+  "TrailingStepUSD", "DisplayCurrency", "USDIDRRate", "JamTrading", "JamMulai",
+  "JamSelesai", "TradeComment", "InitialPendingDistance", "HedgingDistance",
+  "TrailingAwal", "TrailingAwalLock", "TrailingHedging", "TrailingHedgingLock",
+]);
 
 function validConfig(value: unknown): value is Json {
   if (!value || typeof value !== "object" || Array.isArray(value)) return false;
@@ -34,9 +40,9 @@ function validEaConfig(value: unknown): value is Json {
 }
 function panelFromEaConfig(value: unknown) {
   const config = value as Json | null;
-  return config && config.MagicBeli === config.MagicJual && config.JarakTrailingPending === 0
-    ? "trend-by-capik"
-    : "grid-by-capik";
+  return config && Object.hasOwn(config, "TradeComment")
+    ? "hedgingtrap"
+    : "trend-by-capik";
 }
 const activeStatuses = ["queued", "delivered", "accepted"];
 
@@ -643,7 +649,7 @@ async function handleEa(req: Request, path: string) {
       equity: body.equity,
       max_dd_buy: body.maxDdBuy,
       max_dd_sell: body.maxDdSell,
-      ea_panel: body.eaPanel ?? (body.eaConfig !== undefined ? panelFromEaConfig(body.eaConfig) : account.ea_panel ?? "grid-by-capik"),
+      ea_panel: body.eaPanel ?? (body.eaConfig !== undefined ? panelFromEaConfig(body.eaConfig) : account.ea_panel ?? "trend-by-capik"),
       minimum_balance_set: body.minimumBalanceSet ?? account.minimum_balance_set ?? 0,
       basket_sl_set: body.basketSlSet,
       basket_sl_type: body.basketSlType,

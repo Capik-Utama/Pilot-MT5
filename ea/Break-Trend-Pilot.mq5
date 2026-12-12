@@ -38,7 +38,7 @@ input group "=== Grid & Order Settings ==="
 input int      InpGridDistance    = 500;     // Order Distance (in Points)
 input int      InpMaxLevels       = 100;     // Max Grid Levels per side
 input double   InpStartLot        = 0.01;   // Starting Lot Size
-input double   InpLotMultiplier   = 1.1;    // Martingale Lot Multiplier
+input double   InpLotMultiplier   = 1.1;    // Lot multiplier
 input ulong    InpMagicNumber     = 888123; // Magic Number
 
 input group "=== Global Basket Money Management ==="
@@ -1486,7 +1486,7 @@ void PilotPollCommands()
    else if(action=="close_sell"){PilotUserSelectedAuto=false;isAutoTradingActive=false;PilotModeSynced=true;DeleteAllPendingOrders();ClosePositionsByDirection(POSITION_TYPE_SELL);result="Posisi SELL ditutup dan grid dihapus.";}
    else if(action=="close_profit"){PilotUserSelectedAuto=false;isAutoTradingActive=false;PilotModeSynced=true;DeleteAllPendingOrders();success=CloseProfitablePositions(result);}
    else if(action=="reset"){targetDailyReached=false;resetHistoryTime=TimeCurrent();maxDrawdownBase=0;CloseAllAndReset(true);result="State harian dan grid direset.";}
-   else {success=false;result="Aksi tidak didukung Martiangle/Break-Trend.";}
+   else {success=false;result="Aksi tidak didukung BreakTrend.";}
    RefreshDashboardUI(); PilotAck(commandId,success?"succeeded":"failed",result); Print("MT5 Pilot: ",result);
 }
 void PilotOnTimer()

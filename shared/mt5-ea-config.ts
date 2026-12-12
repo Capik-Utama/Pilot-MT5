@@ -1,4 +1,4 @@
-export type EaPanel = "grid-by-capik" | "trend-by-capik" | "hedgingtrap";
+export type EaPanel = "trend-by-capik" | "hedgingtrap";
 export type EaConfigValue = number | string | boolean;
 export type EaConfig = Record<string, EaConfigValue>;
 export type EaConfigField = readonly [
@@ -40,109 +40,6 @@ const timeField = (key: string, label: string): EaConfigField => [
 ];
 
 export const EA_CONFIG_CONTRACTS: Record<EaPanel, ConfigContract> = {
-  "grid-by-capik": {
-    defaults: {
-      ModePerdagangan: 0,
-      MataUangTampilan: 2,
-      KursUSD_IDR: 18000,
-      MagicBeli: 2864384,
-      MagicJual: 2864385,
-      LotAwal: 0.01,
-      PenggandaLot: 1.5,
-      LotMaksimal: 15,
-      LangkahLayer: 5,
-      JarakGrid: 1500,
-      JarakTrailingPending: 500,
-      JenisBatasRugi: 0,
-      BatasKerugian: 10000,
-      JedaSetelahSLMenit: 15,
-      TargetHarian: 100000,
-      SetelahTargetTercapai: 0,
-      ModeTrailing: 0,
-      MulaiTrailingPoin: 1500,
-      KunciProfitPoin: 1000,
-      LangkahTrailingPoin: 500,
-      JamTrading: true,
-      JamMulai: "01:00",
-      JamSelesai: "23:00",
-    },
-    fields: [
-      selectField("ModePerdagangan", "Mode perdagangan", [
-        [0, "Beli + Jual"],
-        [1, "Beli saja"],
-        [2, "Jual saja"],
-      ]),
-      selectField("MataUangTampilan", "Mata uang tampilan", currencyOptions),
-      numberField("KursUSD_IDR", "Kurs USD / IDR"),
-      numberField("MagicBeli", "Magic BUY"),
-      numberField("MagicJual", "Magic SELL"),
-      numberField("LotAwal", "Lot awal"),
-      numberField("PenggandaLot", "Pengganda lot"),
-      numberField("LotMaksimal", "Lot maksimal"),
-      numberField("LangkahLayer", "Langkah layer"),
-      numberField("JarakGrid", "Jarak grid (poin)"),
-      numberField("JarakTrailingPending", "Jarak trailing pending"),
-      selectField("JenisBatasRugi", "Jenis batas rugi", [
-        [0, "Nilai uang"],
-        [1, "Persen"],
-      ]),
-      numberField("BatasKerugian", "Batas kerugian"),
-      numberField("JedaSetelahSLMenit", "Jeda setelah SL (menit)"),
-      numberField("TargetHarian", "Target harian"),
-      selectField("SetelahTargetTercapai", "Setelah target tercapai", [
-        [0, "Stop hari ini"],
-        [1, "Lanjut"],
-      ]),
-      selectField("ModeTrailing", "Mode trailing", [
-        [0, "Per arah"],
-        [1, "Semua arah"],
-      ]),
-      numberField("MulaiTrailingPoin", "Mulai trailing (poin)"),
-      numberField("KunciProfitPoin", "Kunci profit (poin)"),
-      numberField("LangkahTrailingPoin", "Langkah trailing (poin)"),
-      toggleField("JamTrading", "Jam trading"),
-      timeField("JamMulai", "Jam mulai"),
-      timeField("JamSelesai", "Jam selesai"),
-    ],
-    ranges: {
-      ModePerdagangan: [0, 2],
-      MataUangTampilan: [0, 2],
-      KursUSD_IDR: [0.0001, 1e9],
-      MagicBeli: [0, 2147483647],
-      MagicJual: [0, 2147483647],
-      LotAwal: [0.000001, 1000],
-      PenggandaLot: [0.000001, 100],
-      LotMaksimal: [0.000001, 1000],
-      LangkahLayer: [1, 100000],
-      JarakGrid: [0, 1000000],
-      JarakTrailingPending: [0, 1000000],
-      JenisBatasRugi: [0, 1],
-      BatasKerugian: [0, 1e12],
-      JedaSetelahSLMenit: [0, 1000000],
-      TargetHarian: [0, 1e12],
-      SetelahTargetTercapai: [0, 1],
-      ModeTrailing: [0, 1],
-      MulaiTrailingPoin: [0, 1000000],
-      KunciProfitPoin: [0, 1000000],
-      LangkahTrailingPoin: [0, 1000000],
-    },
-    integerKeys: [
-      "ModePerdagangan",
-      "MataUangTampilan",
-      "MagicBeli",
-      "MagicJual",
-      "LangkahLayer",
-      "JarakGrid",
-      "JarakTrailingPending",
-      "JenisBatasRugi",
-      "JedaSetelahSLMenit",
-      "SetelahTargetTercapai",
-      "ModeTrailing",
-      "MulaiTrailingPoin",
-      "KunciProfitPoin",
-      "LangkahTrailingPoin",
-    ],
-  },
   "trend-by-capik": {
     defaults: {
       GridDistance: 1000,
@@ -333,14 +230,6 @@ export function validateEaConfig(
   return (
     !requireAll ||
     Object.keys(contract.defaults).every(key => Object.hasOwn(value, key))
-  );
-}
-
-export function isLegacyTrendConfig(value: unknown): value is EaConfig {
-  if (!validateEaConfig("grid-by-capik", value, false)) return false;
-  const config = value as EaConfig;
-  return (
-    config.MagicBeli === config.MagicJual && config.JarakTrailingPending === 0
   );
 }
 

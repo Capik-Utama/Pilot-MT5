@@ -1,6 +1,6 @@
 # MT5 Pilot
 
-Dashboard privat untuk telemetry dan pengelolaan BreakTrend, HedgingTrap, dan Martiangle EA MetaTrader 5. Frontend statis Vite tetap di Vercel; Express API dan Supabase self-hosted (Auth + PostgreSQL) berjalan pada VPS. Database baru masih kosong; tidak ada impor data lama yang dilakukan.
+Dashboard privat untuk telemetry dan pengelolaan BreakTrend dan HedgingTrap EA MetaTrader 5. Frontend statis Vite tetap di Vercel; Express API dan Supabase self-hosted (Auth + PostgreSQL) berjalan pada VPS. Database baru masih kosong; tidak ada impor data lama yang dilakukan.
 
 ## Pengembangan dan pemeriksaan lokal
 
@@ -28,4 +28,4 @@ Semua langkah di atas adalah panduan, bukan operasi yang telah dilakukan. Jangan
 
 ## Integrasi EA
 
-Source EA ada di [`ea/Martiangle-Pilot.mq5`](ea/Martiangle-Pilot.mq5). Ikuti [panduan operasi](docs/operasional.md) untuk koneksi, token, allow-list WebRequest, role, dan batas keamanan trading. Mode pilihan AUTO/MANUAL disimpan terpisah dari status safety akun dan koneksi telemetry; akun baru tetap memulai AUTO setelah EA menerima sinkronisasi server. Jangan hubungkan akun live sebelum EA dikompilasi, URL diverifikasi, konfigurasi risiko diperiksa, dan pengujian demo berhasil.
+Source EA ada di [`ea/Break-Trend-Pilot.mq5`](ea/Break-Trend-Pilot.mq5). Ikuti [panduan operasi](docs/operasional.md) untuk koneksi, token, allow-list WebRequest, role, dan batas keamanan trading. Mode pilihan AUTO/MANUAL disimpan terpisah dari status safety akun dan koneksi telemetry; akun baru tetap memulai AUTO setelah EA menerima sinkronisasi server. Jangan hubungkan akun live sebelum EA dikompilasi, URL diverifikasi, konfigurasi risiko diperiksa, dan pengujian demo berhasil.

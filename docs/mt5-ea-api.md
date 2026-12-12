@@ -18,7 +18,7 @@ EA berkomunikasi langsung dengan Express API melalui HTTPS. Token koneksi disimp
 1. Pastikan frontend Vercel dan Express API VPS sudah dikonfigurasi; buka dashboard dari domain frontend.
 2. Masuk dengan akun yang disediakan owner melalui login aplikasi atau Manus OAuth. Pendaftaran publik ditutup; owner mengatur akses pengguna dari dashboard.
 3. Pilih **Tambah EA**, lalu simpan token yang ditampilkan satu kali.
-4. Compile `ea/Martiangle-Pilot.mq5`. Isi `PilotApiUrl` dengan URL API di dialog koneksi dan `EAConnectionToken` dengan token tadi.
+4. Compile `ea/Break-Trend-Pilot.mq5`. Isi `PilotApiUrl` dengan URL API di dialog koneksi dan `EAConnectionToken` dengan token tadi.
 5. Di MetaTrader → Tools → Options → Expert Advisors, izinkan WebRequest ke origin HTTPS API VPS (misalnya `https://api.example.com`), bukan URL frontend atau path `/api/mt5`.
 6. Cocokkan nama akun, login, server, saldo, dan equity dengan terminal sebelum membiarkan EA berjalan.
 

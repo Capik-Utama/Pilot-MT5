@@ -2,7 +2,7 @@
 BEGIN;
 
 ALTER TABLE public.mt5_accounts
-  ADD COLUMN IF NOT EXISTS ea_panel varchar(32) NOT NULL DEFAULT 'grid-by-capik',
+  ADD COLUMN IF NOT EXISTS ea_panel varchar(32) NOT NULL DEFAULT 'trend-by-capik',
   ADD COLUMN IF NOT EXISTS minimum_balance_set double precision NOT NULL DEFAULT 0,
   ADD COLUMN IF NOT EXISTS basket_tp_set double precision NOT NULL DEFAULT 0,
   ADD COLUMN IF NOT EXISTS pending_orders integer NOT NULL DEFAULT 0;

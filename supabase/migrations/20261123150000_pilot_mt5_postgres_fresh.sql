@@ -41,7 +41,7 @@ CREATE TABLE IF NOT EXISTS public.mt5_accounts (
   equity double precision NOT NULL DEFAULT 0,
   max_dd_buy double precision NOT NULL DEFAULT 0,
   max_dd_sell double precision NOT NULL DEFAULT 0,
-  ea_panel varchar(32) NOT NULL DEFAULT 'grid-by-capik',
+  ea_panel varchar(32) NOT NULL DEFAULT 'trend-by-capik',
   minimum_balance_set double precision NOT NULL DEFAULT 0,
   basket_sl_set double precision NOT NULL DEFAULT 0,
   basket_sl_type varchar(16) NOT NULL DEFAULT 'money'

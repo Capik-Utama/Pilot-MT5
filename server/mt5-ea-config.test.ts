@@ -1,7 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
   EA_CONFIG_CONTRACTS,
-  isLegacyTrendConfig,
   panelConfig,
   validateEaConfig,
 } from "../shared/mt5-ea-config";
@@ -11,31 +10,9 @@ const tradingHoursFields = [
   ["JamMulai", "Jam mulai", "time"],
   ["JamSelesai", "Jam selesai", "time"],
 ] as const;
-const activePanels = [
-  "grid-by-capik",
-  "trend-by-capik",
-  "hedgingtrap",
-] as const;
+const activePanels = ["trend-by-capik", "hedgingtrap"] as const;
 
 describe("MT5 EA configuration contracts", () => {
-  it("keeps the Fast-Grid key contract and its original defaults", () => {
-    const config = panelConfig("grid-by-capik");
-    expect(config).toMatchObject({
-      ModePerdagangan: 0,
-      MataUangTampilan: 2,
-      MagicBeli: 2864384,
-      MagicJual: 2864385,
-      LotAwal: 0.01,
-      JamTrading: true,
-      JamMulai: "01:00",
-      JamSelesai: "23:00",
-    });
-    expect(validateEaConfig("grid-by-capik", config, true)).toBe(true);
-    expect(
-      validateEaConfig("grid-by-capik", { ...config, GridDistance: 150 }, true)
-    ).toBe(false);
-  });
-
   it("puts the same trading-hours controls last on every active EA panel", () => {
     for (const panel of activePanels) {
       expect(EA_CONFIG_CONTRACTS[panel].fields.slice(-3)).toEqual(
@@ -78,24 +55,6 @@ describe("MT5 EA configuration contracts", () => {
     ).toBe(false);
   });
 
-  it("accepts legal server-time boundaries", () => {
-    const config = panelConfig("grid-by-capik");
-    expect(
-      validateEaConfig(
-        "grid-by-capik",
-        { ...config, JamMulai: "00:00", JamSelesai: "23:59" },
-        true
-      )
-    ).toBe(true);
-    expect(
-      validateEaConfig(
-        "grid-by-capik",
-        { ...config, JamMulai: "23:59", JamSelesai: "00:00" },
-        true
-      )
-    ).toBe(true);
-  });
-
   it("exposes the requested Break-Trend money and point units", () => {
     const fields = EA_CONFIG_CONTRACTS["trend-by-capik"].fields;
     expect(fields).toEqual(
@@ -136,10 +95,6 @@ describe("MT5 EA configuration contracts", () => {
       JamMulai: "01:00",
       JamSelesai: "23:00",
     });
-    expect(isLegacyTrendConfig(legacy)).toBe(true);
-    expect(isLegacyTrendConfig({ ...legacy, JarakTrailingPending: 1 })).toBe(
-      false
-    );
   });
 
   it("accepts telemetry and migrates config from the older Break-Trend timer keys", () => {
@@ -176,12 +131,6 @@ describe("MT5 EA configuration contracts", () => {
     ).toMatchObject({ JamTrading: false });
   });
 
-  it("accepts Fast-Grid telemetry without a minimum-balance key", () => {
-    const legacyConfig = panelConfig("grid-by-capik");
-    expect(validateEaConfig("grid-by-capik", legacyConfig, false)).toBe(true);
-    expect(validateEaConfig("grid-by-capik", legacyConfig, true)).toBe(true);
-  });
-
   it("accepts HedgingTrap text fields and validates the rest as bounded values", () => {
     const config = panelConfig("hedgingtrap");
     expect(validateEaConfig("hedgingtrap", config, true)).toBe(true);
@@ -205,7 +154,6 @@ describe("MT5 EA configuration contracts", () => {
 
   it("exposes strategy fields for all active EA panels", () => {
     expect(Object.keys(EA_CONFIG_CONTRACTS)).toEqual([
-      "grid-by-capik",
       "trend-by-capik",
       "hedgingtrap",
     ]);

@@ -8,7 +8,7 @@ SET ea_panel = CASE
     AND ea_config->>'MagicBeli' = ea_config->>'MagicJual'
     AND ea_config->>'JarakTrailingPending' = '0'
     THEN 'trend-by-capik'
-  ELSE 'grid-by-capik'
+  ELSE 'trend-by-capik'
 END
 WHERE ea_config IS NOT NULL;
 

@@ -104,25 +104,13 @@ type Account = {
 const accountPanel = (account: Account): EaPanel =>
   account.ea_panel in EA_CONFIG_CONTRACTS
     ? (account.ea_panel as EaPanel)
-    : "grid-by-capik";
+    : "trend-by-capik";
 function eaCardTitle(account: Account) {
   if (account.ea_panel === "hedgingtrap") return "****HedgingTrap****";
-  const config = account.ea_config ?? {};
-  const isTrendByCapik =
-    account.ea_panel === "trend-by-capik" ||
-    (config.MagicBeli !== undefined &&
-      config.MagicBeli === config.MagicJual &&
-      config.JarakTrailingPending === 0);
-  return isTrendByCapik ? "***BreakTrend***" : "*****Martiagle*****";
+  return "***BreakTrend***";
 }
 function isTrendAccount(account: Account) {
-  const config = account.ea_config ?? {};
-  return (
-    account.ea_panel === "trend-by-capik" ||
-    (config.MagicBeli !== undefined &&
-      config.MagicBeli === config.MagicJual &&
-      config.JarakTrailingPending === 0)
-  );
+  return account.ea_panel === "trend-by-capik";
 }
 type CardMetric = Pick<
   Account,
@@ -606,7 +594,7 @@ export default function Home() {
   const [editingAccount, setEditingAccount] = useState<Account | null>(null);
   const [editingAccountLabel, setEditingAccountLabel] = useState("");
   const [editingConfig, setEditingConfig] = useState<EaConfig>(
-    panelConfig("grid-by-capik")
+    panelConfig("trend-by-capik")
   );
   const [savingConfig, setSavingConfig] = useState(false);
   const [editingTelemetryIntervalMs, setEditingTelemetryIntervalMs] = useState(

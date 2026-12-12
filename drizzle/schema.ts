@@ -98,7 +98,7 @@ export const mt5Accounts = pgTable(
     maxDdBuy: doublePrecision("max_dd_buy").default(0).notNull(),
     maxDdSell: doublePrecision("max_dd_sell").default(0).notNull(),
     eaPanel: varchar("ea_panel", { length: 32 })
-      .default("grid-by-capik")
+      .default("trend-by-capik")
       .notNull(),
     minimumBalanceSet: doublePrecision("minimum_balance_set")
       .default(0)

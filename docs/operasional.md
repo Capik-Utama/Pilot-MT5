@@ -8,9 +8,9 @@ Frontend statis Vercel memanggil Express API HTTPS di VPS. Supabase self-hosted 
 
 Autentikasi identitas menggunakan Supabase Auth. API Express memeriksa role dan scope pada operasi aplikasi. User Auth harus memiliki profile `public.users` dengan UUID sama persis dengan `auth.users.id`; migration fresh tidak membuat profil otomatis. Role aplikasi harus berasal dari proses tepercaya dan tidak boleh dipercaya dari browser.
 
-## Menghubungkan EA Pilot (BreakTrend, HedgingTrap, Martiangle)
+## Menghubungkan EA Pilot (BreakTrend dan HedgingTrap)
 
-1. Kompilasi `ea/Martiangle-Pilot.mq5` di MetaEditor ke `.ex5` setelah meninjau source.
+1. Kompilasi `ea/Break-Trend-Pilot.mq5` di MetaEditor ke `.ex5` setelah meninjau source.
 2. Login dan buat koneksi melalui aplikasi; salin token yang hanya ditampilkan satu kali.
 3. Atur `PilotApiBaseUrl` ke endpoint HTTPS API dan isi token EA.
 4. Izinkan hanya origin HTTPS API pada WebRequest MT5.
@@ -44,7 +44,7 @@ File `supabase/migrations/20261123150000_pilot_mt5_postgres_fresh.sql` adalah re
 3. Input `InputPengirimanInfoKePilotMs` dan `InputPengecekanPerintahPilotMs` default 1000 ms; nilai yang didukung adalah 500, 1000, atau 2000 ms. Telemetri mengirim nilai akun dan posisi HedgingTrap pada simbol chart dengan `InpMagicNumber`.
 4. Atur input `InpMinimumAutoBalanceUSD` pada grup **AUTO Safety**. Default `10` berarti minimum `10 USD` pada akun USD dan `1000 USC` pada akun USC; untuk akun IDC atau akun cent yang dilaporkan sebagai IDR, nilai dikonversi memakai `InpUSDIDRRate`. Guard ini berlaku untuk AUTO lokal maupun remote, dan backend memakai nilai mentah akun yang sama dari telemetry. AUTO/entry hedging baru diblokir bila saldo berada di bawah minimum; posisi yang sudah terbuka tidak ditutup oleh guard, sementara trailing dan manajemen proteksi posisi tetap berjalan. Mata uang yang tidak didukung atau deteksi cent yang bertentangan memblokir AUTO.
 5. Dashboard mendukung MANUAL/AUTO, BUY/SELL pada lot `InpStartLot`, penutupan BUY/SELL/semua posisi HedgingTrap pada simbol dan magic number ini, serta reset statistik. Aksi penutupan jarak jauh menghentikan entry otomatis terlebih dahulu.
-6. Nama panel EA dan kartu beranda adalah `HedgingTrap`. Tampilan uang pada panel memakai titik pemisah ribuan, misalnya `95065` menjadi `95.065`; nilai telemetry dan perhitungan tetap numerik mentah. Parameter strategi HedgingTrap tetap dikelola dari input EA di MT5. EA ini tidak mengirim konfigurasi `grid-by-capik`, dan backend menolak konfigurasi Martiangle pada akun yang telah teridentifikasi sebagai HedgingTrap. Uji dahulu pada akun demo dan pastikan unit lot/risiko sesuai; WebRequest MT5 berjalan sinkron sehingga latensi jaringan dapat menunda eksekusi.
+6. Nama panel EA dan kartu beranda adalah `HedgingTrap`. Tampilan uang pada panel memakai titik pemisah ribuan, misalnya `95065` menjadi `95.065`; nilai telemetry dan perhitungan tetap numerik mentah. Parameter strategi HedgingTrap tetap dikelola dari input EA di MT5. EA ini mengirim konfigurasi `trend-by-capik` dan backend memisahkan kontraknya dari HedgingTrap. Uji dahulu pada akun demo dan pastikan unit lot/risiko sesuai; WebRequest MT5 berjalan sinkron sehingga latensi jaringan dapat menunda eksekusi.
 
 ## Satuan BreakTrend-Pilot
 

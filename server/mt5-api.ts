@@ -32,7 +32,6 @@ import {
   resolveTelemetryUserMode,
 } from "../shared/mt5-auto-safety";
 import {
-  isLegacyTrendConfig,
   validateEaConfig,
   type EaPanel,
 } from "../shared/mt5-ea-config";
@@ -67,11 +66,7 @@ const actions = new Set([
   "close_all",
   "reset",
 ]);
-const supportedPanels = new Set<EaPanel>([
-  "grid-by-capik",
-  "trend-by-capik",
-  "hedgingtrap",
-]);
+const supportedPanels = new Set<EaPanel>(["trend-by-capik", "hedgingtrap"]);
 const normalizePanel = (value: unknown): EaPanel | null =>
   typeof value === "string" && supportedPanels.has(value as EaPanel)
     ? (value as EaPanel)
@@ -82,7 +77,7 @@ const panelFromEaConfig = (config: unknown): EaPanel => {
   const value = config as Obj | null;
   if (value && Object.hasOwn(value, "TradeComment")) return "hedgingtrap";
   if (value && Object.hasOwn(value, "GridDistance")) return "trend-by-capik";
-  return isLegacyTrendConfig(config) ? "trend-by-capik" : "grid-by-capik";
+  return "trend-by-capik";
 };
 const body = (req: Request): Obj | null =>
   req.body && typeof req.body === "object" && !Array.isArray(req.body)
@@ -1159,7 +1154,7 @@ export function registerMt5ApiRoutes(app: Express) {
           return fail(res, 403, "Only the owner can configure accounts.");
         const a = await ownAccount(config[1]);
         if (!a) return fail(res, 404, "Account not found.");
-        const panel = normalizePanel(a.eaPanel) ?? "grid-by-capik";
+        const panel = normalizePanel(a.eaPanel) ?? "trend-by-capik";
         const cfg = body(req)?.config;
         if (!validConfig(panel, cfg))
           return fail(res, 400, "Invalid EA configuration for this panel.");
@@ -1320,10 +1315,7 @@ export function registerMt5ApiRoutes(app: Express) {
         const telemetryPanel =
           normalizePanel(b?.eaPanel) ??
           normalizePanel(acct.eaPanel) ??
-          "grid-by-capik";
-        const legacyTrendTelemetry =
-          telemetryPanel === "trend-by-capik" &&
-          isLegacyTrendConfig(b?.eaConfig);
+          "trend-by-capik";
         const nums = [
           "balance",
           "equity",
@@ -1342,8 +1334,7 @@ export function registerMt5ApiRoutes(app: Express) {
           nums.some(k => !finite(b[k], -1e12, 1e15)) ||
           (b.eaPanel !== undefined && !normalizePanel(b.eaPanel)) ||
           (b.eaConfig !== undefined &&
-            !validConfig(telemetryPanel, b.eaConfig) &&
-            !legacyTrendTelemetry) ||
+            !validConfig(telemetryPanel, b.eaConfig)) ||
           (b.openPositions !== undefined &&
             (!Number.isInteger(b.openPositions) ||
               b.openPositions < 0 ||
@@ -1388,7 +1379,7 @@ export function registerMt5ApiRoutes(app: Express) {
             .limit(1);
           const currentAccount = lockedAccounts[0] ?? acct;
           let sync = false;
-          if (b.eaConfig !== undefined && !legacyTrendTelemetry) {
+          if (b.eaConfig !== undefined) {
             const pending = await tx
               .select()
               .from(mt5Commands)
@@ -1428,7 +1419,7 @@ export function registerMt5ApiRoutes(app: Express) {
           const effectivePanel =
             normalizePanel(b.eaPanel) ??
             normalizePanel(currentAccount.eaPanel) ??
-            "grid-by-capik";
+            "trend-by-capik";
           const effectiveConfig =
             sync && b.eaConfig !== undefined
               ? { ...(currentAccount.eaConfig ?? {}), ...b.eaConfig }
@@ -1479,7 +1470,7 @@ export function registerMt5ApiRoutes(app: Express) {
               normalizePanel(b.eaPanel) ??
               (b.eaConfig !== undefined
                 ? panelFromEaConfig(b.eaConfig)
-                : (normalizePanel(currentAccount.eaPanel) ?? "grid-by-capik")),
+                : (normalizePanel(currentAccount.eaPanel) ?? "trend-by-capik")),
             basketSlSet: b.basketSlSet,
             basketSlType: b.basketSlType,
             basketTpSet: b.basketTpSet ?? currentAccount.basketTpSet ?? 0,
