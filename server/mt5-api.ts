@@ -37,7 +37,8 @@ import {
   type EaPanel,
 } from "../shared/mt5-ea-config";
 
-const ONLINE_WINDOW_MS = 20_000;
+// EA WebRequest is synchronous; tolerate a brief compile/restart pause.
+const ONLINE_WINDOW_MS = 60_000;
 const COMMAND_TTL_MS = 45_000;
 const SUPPORTED_INTERVAL_MS = new Set([500, 1000, 2000]);
 const isSupportedInterval = (value: unknown): value is number =>

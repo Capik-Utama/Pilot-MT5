@@ -26,7 +26,7 @@ Jika MT5 berjalan di komputer lain, gunakan alamat HTTPS publik API VPS pada `Pi
 
 ## Telemetri dan API
 
-Dashboard menampilkan nama akun broker, login/server, saldo/equity, drawdown, profit/floating, mode, dan heartbeat. Status online berarti heartbeat diterima kurang dari 20 detik lalu.
+Dashboard menampilkan nama akun broker, login/server, saldo/equity, drawdown, profit/floating, mode, dan heartbeat. Status online berarti heartbeat diterima kurang dari 60 detik lalu, agar jeda singkat saat EA compile/restart tidak langsung menghilangkan status online.
 
 Base URL produksi: `https://<host-api>/api/mt5`.
 

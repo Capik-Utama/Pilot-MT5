@@ -14,7 +14,8 @@ const corsHeaders = {
   "Access-Control-Allow-Methods": "GET, POST, PATCH, DELETE, OPTIONS",
   "Cache-Control": "no-store",
 };
-const ONLINE_WINDOW_MS = 20_000;
+// Keep status behavior aligned with Express; EA WebRequest may pause briefly during restart.
+const ONLINE_WINDOW_MS = 60_000;
 const COMMAND_TTL_MS = 45_000;
 const actions = new Set(["auto", "manual", "buy", "sell", "close_buy", "close_sell", "close_profit", "close_all", "reset"]);
 const configKeys = new Set(["ModePerdagangan", "MataUangTampilan", "KursUSD_IDR", "MagicBeli", "MagicJual", "LotAwal", "PenggandaLot", "LotMaksimal", "LangkahLayer", "JarakGrid", "JarakTrailingPending", "JenisBatasRugi", "BatasKerugian", "JedaSetelahSLMenit", "TargetHarian", "SetelahTargetTercapai", "ModeTrailing", "MulaiTrailingPoin", "KunciProfitPoin", "LangkahTrailingPoin"]);
