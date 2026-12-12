@@ -3853,7 +3853,7 @@ p {
   display: flex;
   min-width: 0;
   align-items: center;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
   gap: 6px;
   overflow: visible;
   margin: 0 4px 4px;
@@ -3864,7 +3864,7 @@ p {
 }
 .pilot-account-broker-name {
   min-width: 0;
-  flex: 1 1 180px;
+  flex: 1 1 auto;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
