@@ -38,7 +38,7 @@ input group "=== Grid & Order Settings ==="
 input int      InpGridDistance    = 500;     // Order Distance (in Points)
 input int      InpMaxLevels       = 100;     // Max Grid Levels per side
 input double   InpStartLot        = 0.01;   // Starting Lot Size
-input double   InpLotMultiplier   = 1.2;    // Martingale Lot Multiplier
+input double   InpLotMultiplier   = 1.1;    // Martingale Lot Multiplier
 input ulong    InpMagicNumber     = 888123; // Magic Number
 
 input group "=== Global Basket Money Management ==="
@@ -55,7 +55,7 @@ input ENUM_DISPLAY_CURRENCY InpDisplayCurrency = CURR_IDR; // Default mata uang 
 input double    InpUSDIDRRate     = 18000.0; // Kurs USD ke IDR
 
 input group "== Pengaturan Jam Trading (SERVER TIME) =="
-input bool   JamTrading = true;
+input bool   JamTrading = false;
 input string JamMulai = "01:00";
 input string JamSelesai = "23:00";
 
