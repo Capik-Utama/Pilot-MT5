@@ -47,7 +47,7 @@ input double   InpTargetProfitUSD = 0;    // Target Profit Harian (mata uang aku
 
 input group "=== Trailing Stop Basket ==="
 input bool     InpUseTrailing     = true;   // Aktifkan Trailing Basket
-input double   InpTrailingStartPoint= 500;    // Trailing Basket mulai (point)
+input double   InpTrailingStartPoint= 1250;    // Trailing Basket mulai (point)
 input double   InpTrailingStepPoint = 250;    // Jarak Trailing (point)
 
 input group "=== Pengaturan Mata Uang Panel ==="
