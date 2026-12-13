@@ -135,6 +135,9 @@ string GetStateKeyPrefix();
 void SaveGridState();
 bool LoadGridState();
 void ClearSavedGridState();
+string GetModeStateKey();
+void SaveModeState();
+bool LoadModeState();
 
 void PilotOnTimer();
 void PilotSendTelemetry();
@@ -157,6 +160,25 @@ void PilotRestoreConfigState();
 string GetStateKeyPrefix()
 {
    return "BT_" + _Symbol + "_" + IntegerToString((int)BT_MagicNumber) + "_";
+}
+
+string GetModeStateKey()
+{
+   return "BT_MODE_" + IntegerToString((long)AccountInfoInteger(ACCOUNT_LOGIN)) +
+      "_" + _Symbol + "_" + IntegerToString((int)BT_MagicNumber);
+}
+
+void SaveModeState()
+{
+   GlobalVariableSet(GetModeStateKey(), PilotUserSelectedAuto ? 1.0 : 0.0);
+}
+
+bool LoadModeState()
+{
+   string key = GetModeStateKey();
+   if(!GlobalVariableCheck(key)) return false;
+   PilotUserSelectedAuto = GlobalVariableGet(key) > 0.5;
+   return true;
 }
 
 void SaveGridState()
@@ -360,6 +382,7 @@ void PilotSampleAccountSafety()
 bool PilotTryEnableAuto(string &reason)
 {
    PilotUserSelectedAuto = true;
+   SaveModeState();
    PilotModeSynced = true;
    if(targetDailyReached)
    {
@@ -452,7 +475,8 @@ int OnInit()
    PilotSaveConfigState();
    bool remoteModeEnabled = EnablePilotRemote && StringLen(EAConnectionToken) >= 40 && !MQLInfoInteger(MQL_TESTER);
    PilotUserSelectedAuto = !remoteModeEnabled;
-   isAutoTradingActive = !remoteModeEnabled;
+   if(remoteModeEnabled) LoadModeState();
+   isAutoTradingActive = PilotUserSelectedAuto;
    PilotModeSynced = !remoteModeEnabled;
    if(EnablePilotRemote && !MQLInfoInteger(MQL_TESTER)) EventSetMillisecondTimer(250);
    if(EnablePilotRemote && EAConnectionToken == "") Print("MT5 Pilot: isi EAConnectionToken dan izinkan https://personal-database.my.id di WebRequest.");
@@ -485,6 +509,7 @@ void OnDeinit(const int reason)
 {
    EventKillTimer();
    // Detach/re-attach preserves the cycle; MANUAL and CLOSE ALL clear the grid.
+   SaveModeState();
    SaveGridState();
 
    ArrayFree(gridLevels);
@@ -1237,6 +1262,7 @@ void OnChartEvent(const int id, const long &lparam, const double &dparam, const 
       }
       else if(sparam == UIPrefix + "BtnManual") {
          PilotUserSelectedAuto = false;
+         SaveModeState();
          isAutoTradingActive = false;
          PilotModeSynced = true;
          DeleteAllPendingOrders();
@@ -1469,6 +1495,7 @@ void PilotPollCommands()
    string serverMode=PilotJsonString(response,"eaMode");
    if(!PilotModeSynced && (serverMode=="auto" || serverMode=="manual")) {
       PilotUserSelectedAuto=(serverMode=="auto");
+      SaveModeState();
       PilotModeSynced=true;
    }
    PilotApplyServerSafety(response);
@@ -1480,7 +1507,7 @@ void PilotPollCommands()
    else if(action=="buy") success=OpenPilotMarketPosition(true,result);
    else if(action=="sell") success=OpenPilotMarketPosition(false,result);
    else if(action=="auto"){string reason=""; PilotTryEnableAuto(reason); result=reason==""?"Mode AUTO dipilih.":reason;}
-   else if(action=="manual"){PilotUserSelectedAuto=false;isAutoTradingActive=false;PilotModeSynced=true;DeleteAllPendingOrders();result="Mode Manual dipilih; grid virtual dihapus.";}
+   else if(action=="manual"){PilotUserSelectedAuto=false;SaveModeState();isAutoTradingActive=false;PilotModeSynced=true;DeleteAllPendingOrders();result="Mode Manual dipilih; grid virtual dihapus.";}
    else if(action=="close_all"){PilotUserSelectedAuto=false;isAutoTradingActive=false;PilotModeSynced=true;CloseAllAndReset(false);result="Semua posisi dan grid ditutup.";}
    else if(action=="close_buy"){PilotUserSelectedAuto=false;isAutoTradingActive=false;PilotModeSynced=true;DeleteAllPendingOrders();ClosePositionsByDirection(POSITION_TYPE_BUY);result="Posisi BUY ditutup dan grid dihapus.";}
    else if(action=="close_sell"){PilotUserSelectedAuto=false;isAutoTradingActive=false;PilotModeSynced=true;DeleteAllPendingOrders();ClosePositionsByDirection(POSITION_TYPE_SELL);result="Posisi SELL ditutup dan grid dihapus.";}
