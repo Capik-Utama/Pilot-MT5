@@ -3769,7 +3769,7 @@ p {
 
 @media (orientation: landscape) and (max-height: 600px) {
   .pilot-account-list {
-    grid-template-columns: repeat(3, minmax(0, 1fr));
+    grid-template-columns: repeat(5, minmax(0, 1fr));
     gap: 6px;
   }
   .pilot-panel-buttons button {
