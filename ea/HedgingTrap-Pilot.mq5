@@ -54,11 +54,9 @@ input group "=== Pengaturan Entry HedgingTrap ==="
 input ENUM_HT_ENTRY_INTERVAL InpEntryIntervalMinutes = ENTRY_ALWAYS; // Entry tiap candle
 input ENUM_HT_ENTRY_TIMEOUT  InpEntryTimeoutMinutes  = TIMEOUT_NO_LIMIT; // 0 = Tanpa batas
 
-input group "=== Trailing / SL+ Settings ==="
-input int      InpTrailingAwal           = 1250;             // Trailing Awal (jika tidak ada hedging)
-input int      InpTrailingAwalLock       = 250;              // Trailing Awal Lock (jarak kunci dari harga)
-input int      InpTrailingHedging        = 2250;              // Trailing Hedging (jika ada hedging, dari BEP)
-input int      InpTrailingHedgingLock    = 250;              // Trailing Hedging Lock (jarak kunci dari BEP)
+input group "=== Trailing Settings ==="
+input int      InpTrailingAwal           = 1250;             // Jarak aktivasi dari BEP (point)
+input int      InpTrailingAwalLock       = 250;              // Jarak lock (point); 0 = TP pada jarak Trailing Awal
 
 input group "=== Risk & Target Settings (USD/USC) ==="
 input double   InpBasketSL_USD           = 10000;          // Basket SL (USD/USC, 0 = Disabled)
@@ -107,10 +105,8 @@ datetime       lastEntryBarTime = 0;
 int            lastEntryIntervalMinutes = -1;
 datetime       lastCompletedEntryBarTime = 0;
 string         lastCompletedEntryStateKey = "";
-int            HTTrailingAwal = 1000;
+int            HTTrailingAwal = 1250;
 int            HTTrailingAwalLock = 250;
-int            HTTrailingHedging = 2000;
-int            HTTrailingHedgingLock = 250;
 double         HTBasketSL_USD = 10000;
 double         HTTargetProfitUSD = 0;
 double         HTUSDIDRRate = 18000;
@@ -229,8 +225,6 @@ int OnInit()
    HTEntryTimeoutMinutes = (int)InpEntryTimeoutMinutes;
    HTTrailingAwal = InpTrailingAwal;
    HTTrailingAwalLock = InpTrailingAwalLock;
-   HTTrailingHedging = InpTrailingHedging;
-   HTTrailingHedgingLock = InpTrailingHedgingLock;
    HTBasketSL_USD = InpBasketSL_USD;
    HTTargetProfitUSD = InpTargetProfitUSD;
    HTUSDIDRRate = InpUSDIDRRate;
@@ -772,7 +766,6 @@ void ManageVirtualTrailingLock()
       return;
    }
 
-   bool hasHedging = (buyCount > 0 && sellCount > 0);
    double netVolume = buyTotalVol - sellTotalVol;
    if(MathAbs(netVolume) <= 1e-8)
    {
@@ -809,10 +802,21 @@ void ManageVirtualTrailingLock()
       virtualTrailingLockDirection = 0;
    }
 
-   double triggerDist = (hasHedging ? HTTrailingHedging : HTTrailingAwal) * point;
-   double lockDist = (hasHedging ? HTTrailingHedgingLock : HTTrailingAwalLock) * point;
+   double triggerDist = HTTrailingAwal * point;
+   double lockDist = HTTrailingAwalLock * point;
    triggerDist = MathMax(triggerDist, 0.0);
    lockDist = MathMax(lockDist, 0.0);
+
+   if(lockDist <= 0.0)
+   {
+      // Lock 0 mengubah level aktivasi trailing menjadi TP langsung dari BEP.
+      virtualTrailingLockPrice = 0.0;
+      virtualTrailingLockDirection = 0;
+      if((isNetBuy && bid >= bepPrice + triggerDist) ||
+         (!isNetBuy && ask <= bepPrice - triggerDist))
+         CloseAllAndReset();
+      return;
+   }
 
    if(isNetBuy)
    {
@@ -1699,8 +1703,8 @@ string PilotConfigJson()
          ",\"EntryTimeoutMinutes\":" + IntegerToString(HTEntryTimeoutMinutes) +
       ",\"TrailingAwal\":" + IntegerToString(HTTrailingAwal) +
       ",\"TrailingAwalLock\":" + IntegerToString(HTTrailingAwalLock) +
-      ",\"TrailingHedging\":" + IntegerToString(HTTrailingHedging) +
-      ",\"TrailingHedgingLock\":" + IntegerToString(HTTrailingHedgingLock) +
+      ",\"TrailingHedging\":" + IntegerToString(HTTrailingAwal) +
+      ",\"TrailingHedgingLock\":" + IntegerToString(HTTrailingAwalLock) +
       ",\"BasketSL_USD\":" + DoubleToString(HTBasketSL_USD, 8) +
       ",\"TargetProfitUSD\":" + DoubleToString(HTTargetProfitUSD, 8) +
       ",\"DisplayCurrency\":" + IntegerToString(CurrentCurrencyMode) +
@@ -1764,8 +1768,6 @@ bool PilotApplyConfig(const string json)
    int entryTimeout = (int)PilotJsonNumber(json, "EntryTimeoutMinutes", HTEntryTimeoutMinutes);
    int trailingStart = (int)PilotJsonNumber(json, "TrailingAwal", HTTrailingAwal);
    int trailingStartLock = (int)PilotJsonNumber(json, "TrailingAwalLock", HTTrailingAwalLock);
-   int trailingHedge = (int)PilotJsonNumber(json, "TrailingHedging", HTTrailingHedging);
-   int trailingHedgeLock = (int)PilotJsonNumber(json, "TrailingHedgingLock", HTTrailingHedgingLock);
    double basketSL = PilotJsonNumber(json, "BasketSL_USD", HTBasketSL_USD);
    double target = PilotJsonNumber(json, "TargetProfitUSD", HTTargetProfitUSD);
    int displayCurrency = (int)PilotJsonNumber(json, "DisplayCurrency", CurrentCurrencyMode);
@@ -1776,7 +1778,6 @@ bool PilotApplyConfig(const string json)
       (entryInterval != 0 && entryInterval != 1 && entryInterval != 2 && entryInterval != 3 && entryInterval != 5 && entryInterval != 10 && entryInterval != 15 && entryInterval != 30 && entryInterval != 60 && entryInterval != 120 && entryInterval != 240 && entryInterval != 360 && entryInterval != 480 && entryInterval != 720 && entryInterval != 1440) ||
       (entryTimeout != 0 && entryTimeout != 1 && entryTimeout != 2 && entryTimeout != 3 && entryTimeout != 5 && entryTimeout != 10 && entryTimeout != 15 && entryTimeout != 30 && entryTimeout != 60 && entryTimeout != 120 && entryTimeout != 240 && entryTimeout != 360 && entryTimeout != 480 && entryTimeout != 720 && entryTimeout != 1440) ||
       trailingStart < 0 || trailingStart > 1000000 || trailingStartLock < 0 || trailingStartLock > 1000000 ||
-      trailingHedge < 0 || trailingHedge > 1000000 || trailingHedgeLock < 0 || trailingHedgeLock > 1000000 ||
       basketSL < 0 || basketSL > 1e12 || target < 0 || target > 1e12 ||
       displayCurrency < 0 || displayCurrency > 2 || rate < 0.0001 || rate > 1e9)
       return false;
@@ -1788,7 +1789,6 @@ bool PilotApplyConfig(const string json)
    HTStartLot = startLot; HTLotMultiplier = multiplier; HTHedgingDistance = hedgeDistance;
    HTEntryIntervalMinutes = entryInterval; HTEntryTimeoutMinutes = entryTimeout;
    HTTrailingAwal = trailingStart; HTTrailingAwalLock = trailingStartLock;
-   HTTrailingHedging = trailingHedge; HTTrailingHedgingLock = trailingHedgeLock;
    HTBasketSL_USD = basketSL; HTTargetProfitUSD = target;
    HTUSDIDRRate = rate; InpUsdToIdr = rate;
    HTJamTrading = jamTrading; HTJamMulai = jamMulai; HTJamSelesai = jamSelesai;
