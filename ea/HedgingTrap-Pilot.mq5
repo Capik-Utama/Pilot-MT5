@@ -33,6 +33,8 @@ input int      InpInitialPendingDistance = 250;              // Jarak Trigger Aw
 input double   InpStartLot               = 0.01;            // Lot Awal
 input double   InpLotMultiplier          = 3;             // Kelipatan lot Hedging
 input int      InpHedgingDistance        = 5000;             // Jarak Hedging Virtual (poin)
+input int      InpEntryIntervalMinutes   = 0;                // Entry tiap candle (0 = selalu)
+input int      InpEntryTimeoutMinutes    = 0;                // Batas waktu entry (0 = tanpa batas)
 
 input group "=== Trailing / SL+ Settings ==="
 input int      InpTrailingAwal           = 1250;             // Trailing Awal (jika tidak ada hedging)
@@ -80,6 +82,10 @@ int            HTInitialPendingDistance = 250;
 double         HTStartLot = 0.01;
 double         HTLotMultiplier = 1.5;
 int            HTHedgingDistance = 500;
+int            HTEntryIntervalMinutes = 0;
+int            HTEntryTimeoutMinutes = 0;
+datetime       entryCycleStartTime = 0;
+datetime       lastEntryBarTime = 0;
 int            HTTrailingAwal = 1000;
 int            HTTrailingAwalLock = 250;
 int            HTTrailingHedging = 2000;
@@ -164,6 +170,10 @@ bool PilotJsonHasKey(const string json, const string key);
 bool PilotJsonBoolStrict(const string json, const string key, bool &value);
 bool PilotClosePositions(const int direction, string &result);
 void PilotResetStatistics();
+ENUM_TIMEFRAMES EntryIntervalTimeframe();
+bool EntryIntervalAllows();
+void MarkEntryOpened();
+bool EntryWindowExpired();
 
 //+------------------------------------------------------------------+
 //| DETEKSI FILLING MODE BROKER                                      |
@@ -189,6 +199,8 @@ int OnInit()
    HTStartLot = InpStartLot;
    HTLotMultiplier = InpLotMultiplier;
    HTHedgingDistance = InpHedgingDistance;
+   HTEntryIntervalMinutes = InpEntryIntervalMinutes;
+   HTEntryTimeoutMinutes = InpEntryTimeoutMinutes;
    HTTrailingAwal = InpTrailingAwal;
    HTTrailingAwalLock = InpTrailingAwalLock;
    HTTrailingHedging = InpTrailingHedging;
@@ -298,9 +310,19 @@ void OnTick()
 
    if(activeCount > 0)
    {
-      ManageVirtualHedging();
+      // Setelah batas waktu entry tercapai, jangan tambah posisi baru.
+      // Tutup basket hanya jika profit bersih sudah positif.
+      if(EntryWindowExpired())
+      {
+         if(GetTotalPositionsProfitInBase() > 0.0)
+            CloseAllAndReset();
+      }
+      else
+      {
+         ManageVirtualHedging();
+      }
       ManageVirtualTrailingLock();
-      CheckBasketTargets(); 
+      CheckBasketTargets();
    }
    else
    {
@@ -322,6 +344,51 @@ void OnTick()
 //+------------------------------------------------------------------+
 //| KOREKSI PRESISI BASKET SL & TARGET PROFIT                        |
 //+------------------------------------------------------------------+
+ENUM_TIMEFRAMES EntryIntervalTimeframe()
+{
+   switch(HTEntryIntervalMinutes)
+   {
+      case 1: return PERIOD_M1;
+      case 2: return PERIOD_M2;
+      case 3: return PERIOD_M3;
+      case 5: return PERIOD_M5;
+      case 10: return PERIOD_M10;
+      case 15: return PERIOD_M15;
+      case 30: return PERIOD_M30;
+      case 60: return PERIOD_H1;
+      case 120: return PERIOD_H2;
+      case 240: return PERIOD_H4;
+      case 360: return PERIOD_H6;
+      case 480: return PERIOD_H8;
+      case 720: return PERIOD_H12;
+      case 1440: return PERIOD_D1;
+   }
+   return PERIOD_CURRENT;
+}
+
+bool EntryIntervalAllows()
+{
+   if(HTEntryIntervalMinutes <= 0) return true;
+   ENUM_TIMEFRAMES timeframe = EntryIntervalTimeframe();
+   datetime currentBar = iTime(_Symbol, timeframe, 0);
+   if(currentBar <= 0) return false;
+   return currentBar != lastEntryBarTime;
+}
+
+void MarkEntryOpened()
+{
+   if(entryCycleStartTime == 0)
+      entryCycleStartTime = TimeCurrent();
+   if(HTEntryIntervalMinutes > 0)
+      lastEntryBarTime = iTime(_Symbol, EntryIntervalTimeframe(), 0);
+}
+
+bool EntryWindowExpired()
+{
+   return HTEntryTimeoutMinutes > 0 && entryCycleStartTime > 0 &&
+      TimeCurrent() >= entryCycleStartTime + (datetime)(HTEntryTimeoutMinutes * 60);
+}
+
 void CheckBasketTargets()
 {
    double openProfitBase = GetTotalPositionsProfitInBase(); 
@@ -387,16 +454,18 @@ void CheckVirtualInitialTrigger()
 
    if(ask >= virtualBuyTriggerPrice)
    {
-      if(trade.Buy(HTStartLot, _Symbol, ask, 0, 0, HTTradeComment))
+      if(EntryIntervalAllows() && trade.Buy(HTStartLot, _Symbol, ask, 0, 0, HTTradeComment))
       {
+         MarkEntryOpened();
          virtualBuyTriggerPrice  = 0.0;
          virtualSellTriggerPrice = 0.0;
       }
    }
    else if(bid <= virtualSellTriggerPrice)
    {
-      if(trade.Sell(HTStartLot, _Symbol, bid, 0, 0, HTTradeComment))
+      if(EntryIntervalAllows() && trade.Sell(HTStartLot, _Symbol, bid, 0, 0, HTTradeComment))
       {
+         MarkEntryOpened();
          virtualBuyTriggerPrice  = 0.0;
          virtualSellTriggerPrice = 0.0;
       }
@@ -413,6 +482,7 @@ void ManageVirtualHedging()
    if(!PilotTradingHoursAllow(tradingHoursReason)) return;
    string minimumReason = "";
    if(!PilotAutoBalanceAllows(minimumReason)) return;
+   if(EntryWindowExpired() || !EntryIntervalAllows()) return;
 
    double point = SymbolInfoDouble(_Symbol, SYMBOL_POINT);
    double ask   = SymbolInfoDouble(_Symbol, SYMBOL_ASK);
@@ -473,8 +543,11 @@ void ManageVirtualHedging()
       virtualHedgingTriggerPrice = NormalizeDouble(lowestBuyPrice - HTHedgingDistance * point, _Digits);
       if(bid <= virtualHedgingTriggerPrice)
       {
-         trade.Sell(nextLot, _Symbol, bid, 0, 0, HTTradeComment);
-         virtualHedgingTriggerPrice = 0.0;
+         if(trade.Sell(nextLot, _Symbol, bid, 0, 0, HTTradeComment))
+         {
+            MarkEntryOpened();
+            virtualHedgingTriggerPrice = 0.0;
+         }
       }
    }
    else if(totalSellVol > totalBuyVol)
@@ -482,19 +555,24 @@ void ManageVirtualHedging()
       virtualHedgingTriggerPrice = NormalizeDouble(highestSellPrice + HTHedgingDistance * point, _Digits);
       if(ask >= virtualHedgingTriggerPrice)
       {
-         trade.Buy(nextLot, _Symbol, ask, 0, 0, HTTradeComment);
-         virtualHedgingTriggerPrice = 0.0;
+         if(trade.Buy(nextLot, _Symbol, ask, 0, 0, HTTradeComment))
+         {
+            MarkEntryOpened();
+            virtualHedgingTriggerPrice = 0.0;
+         }
       }
    }
    else if(buyCount > 0 && sellCount > 0 && totalBuyVol == totalSellVol)
    {
       if(bid < lowestBuyPrice - HTHedgingDistance * point)
       {
-         trade.Sell(nextLot, _Symbol, bid, 0, 0, HTTradeComment);
+         if(trade.Sell(nextLot, _Symbol, bid, 0, 0, HTTradeComment))
+            MarkEntryOpened();
       }
       else if(ask > highestSellPrice + HTHedgingDistance * point)
       {
-         trade.Buy(nextLot, _Symbol, ask, 0, 0, HTTradeComment);
+         if(trade.Buy(nextLot, _Symbol, ask, 0, 0, HTTradeComment))
+            MarkEntryOpened();
       }
    }
 }
@@ -870,6 +948,8 @@ bool CloseAllAndReset()
    maxDrawdownToday            = 0.0;
    isTargetHitStatus           = false;
    targetHitDay                = -1;
+   entryCycleStartTime          = 0;
+   lastEntryBarTime             = 0;
    PilotResetStatistics();
    DeleteVirtualLines();
    return true;
@@ -1512,6 +1592,8 @@ string PilotConfigJson()
       ",\"StartLot\":" + DoubleToString(HTStartLot, 8) +
       ",\"LotMultiplier\":" + DoubleToString(HTLotMultiplier, 8) +
       ",\"HedgingDistance\":" + IntegerToString(HTHedgingDistance) +
+         ",\"EntryIntervalMinutes\":" + IntegerToString(HTEntryIntervalMinutes) +
+         ",\"EntryTimeoutMinutes\":" + IntegerToString(HTEntryTimeoutMinutes) +
       ",\"TrailingAwal\":" + IntegerToString(HTTrailingAwal) +
       ",\"TrailingAwalLock\":" + IntegerToString(HTTrailingAwalLock) +
       ",\"TrailingHedging\":" + IntegerToString(HTTrailingHedging) +
@@ -1575,6 +1657,8 @@ bool PilotApplyConfig(const string json)
    double startLot = PilotJsonNumber(json, "StartLot", HTStartLot);
    double multiplier = PilotJsonNumber(json, "LotMultiplier", HTLotMultiplier);
    int hedgeDistance = (int)PilotJsonNumber(json, "HedgingDistance", HTHedgingDistance);
+   int entryInterval = (int)PilotJsonNumber(json, "EntryIntervalMinutes", HTEntryIntervalMinutes);
+   int entryTimeout = (int)PilotJsonNumber(json, "EntryTimeoutMinutes", HTEntryTimeoutMinutes);
    int trailingStart = (int)PilotJsonNumber(json, "TrailingAwal", HTTrailingAwal);
    int trailingStartLock = (int)PilotJsonNumber(json, "TrailingAwalLock", HTTrailingAwalLock);
    int trailingHedge = (int)PilotJsonNumber(json, "TrailingHedging", HTTrailingHedging);
@@ -1586,6 +1670,8 @@ bool PilotApplyConfig(const string json)
    if(StringLen(comment) < 1 || StringLen(comment) > 64 || magic > 2147483647 ||
       initialDistance < 0 || initialDistance > 1000000 || startLot < 0.000001 || startLot > 1000 ||
       multiplier < 0.000001 || multiplier > 100 || hedgeDistance < 0 || hedgeDistance > 1000000 ||
+      (entryInterval != 0 && entryInterval != 1 && entryInterval != 2 && entryInterval != 3 && entryInterval != 5 && entryInterval != 10 && entryInterval != 15 && entryInterval != 30 && entryInterval != 60 && entryInterval != 120 && entryInterval != 240 && entryInterval != 360 && entryInterval != 480 && entryInterval != 720 && entryInterval != 1440) ||
+      (entryTimeout != 0 && entryTimeout != 1 && entryTimeout != 2 && entryTimeout != 3 && entryTimeout != 5 && entryTimeout != 10 && entryTimeout != 15 && entryTimeout != 30 && entryTimeout != 60 && entryTimeout != 120 && entryTimeout != 240 && entryTimeout != 360 && entryTimeout != 480 && entryTimeout != 720 && entryTimeout != 1440) ||
       trailingStart < 0 || trailingStart > 1000000 || trailingStartLock < 0 || trailingStartLock > 1000000 ||
       trailingHedge < 0 || trailingHedge > 1000000 || trailingHedgeLock < 0 || trailingHedgeLock > 1000000 ||
       basketSL < 0 || basketSL > 1e12 || target < 0 || target > 1e12 ||
@@ -1597,6 +1683,7 @@ bool PilotApplyConfig(const string json)
    }
    HTTradeComment = comment; HTMagicNumber = magic; HTInitialPendingDistance = initialDistance;
    HTStartLot = startLot; HTLotMultiplier = multiplier; HTHedgingDistance = hedgeDistance;
+   HTEntryIntervalMinutes = entryInterval; HTEntryTimeoutMinutes = entryTimeout;
    HTTrailingAwal = trailingStart; HTTrailingAwalLock = trailingStartLock;
    HTTrailingHedging = trailingHedge; HTTrailingHedgingLock = trailingHedgeLock;
    HTBasketSL_USD = basketSL; HTTargetProfitUSD = target;

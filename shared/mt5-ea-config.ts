@@ -13,6 +13,16 @@ type ConfigContract = {
   ranges: Record<string, readonly [number, number]>;
   integerKeys: readonly string[];
 };
+const entryIntervalOptions = [
+  [0, "Selalu"], [1, "M1"], [2, "M2"], [3, "M3"], [5, "M5"], [10, "M10"],
+  [15, "M15"], [30, "M30"], [60, "H1"], [120, "H2"], [240, "H4"],
+  [360, "H6"], [480, "H8"], [720, "H12"], [1440, "D1"],
+] as const;
+const entryTimeoutOptions = [
+  [0, "Tanpa batas"], [1, "M1"], [2, "M2"], [3, "M3"], [5, "M5"], [10, "M10"],
+  [15, "M15"], [30, "M30"], [60, "H1"], [120, "H2"], [240, "H4"],
+  [360, "H6"], [480, "H8"], [720, "H12"], [1440, "D1"],
+] as const;
 const currencyOptions = [
   [0, "USD"],
   [1, "CENT"],
@@ -108,6 +118,8 @@ export const EA_CONFIG_CONTRACTS: Record<EaPanel, ConfigContract> = {
       StartLot: 0.01,
       LotMultiplier: 2.5,
       HedgingDistance: 2500,
+      EntryIntervalMinutes: 0,
+      EntryTimeoutMinutes: 0,
       TrailingAwal: 1000,
       TrailingAwalLock: 5000,
       TrailingHedging: 1000,
@@ -127,6 +139,8 @@ export const EA_CONFIG_CONTRACTS: Record<EaPanel, ConfigContract> = {
       numberField("StartLot", "Lot awal"),
       numberField("LotMultiplier", "Pengganda lot hedging"),
       numberField("HedgingDistance", "Jarak hedging (poin)"),
+      selectField("EntryIntervalMinutes", "Entry tiap", entryIntervalOptions),
+      selectField("EntryTimeoutMinutes", "Batas waktu entry", entryTimeoutOptions),
       numberField("TrailingAwal", "Trailing awal (poin)"),
       numberField("TrailingAwalLock", "Trailing awal lock (poin)"),
       numberField("TrailingHedging", "Trailing hedging (poin)"),
@@ -145,6 +159,8 @@ export const EA_CONFIG_CONTRACTS: Record<EaPanel, ConfigContract> = {
       StartLot: [0.000001, 1000],
       LotMultiplier: [0.000001, 100],
       HedgingDistance: [0, 1000000],
+      EntryIntervalMinutes: [0, 1440],
+      EntryTimeoutMinutes: [0, 1440],
       TrailingAwal: [0, 1000000],
       TrailingAwalLock: [0, 1000000],
       TrailingHedging: [0, 1000000],
@@ -158,6 +174,8 @@ export const EA_CONFIG_CONTRACTS: Record<EaPanel, ConfigContract> = {
       "MagicNumber",
       "InitialPendingDistance",
       "HedgingDistance",
+      "EntryIntervalMinutes",
+      "EntryTimeoutMinutes",
       "TrailingAwal",
       "TrailingAwalLock",
       "TrailingHedging",

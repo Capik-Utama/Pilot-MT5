@@ -24,6 +24,7 @@ const configKeys = new Set([
   "TrailingStepUSD", "DisplayCurrency", "USDIDRRate", "JamTrading", "JamMulai",
   "JamSelesai", "TradeComment", "InitialPendingDistance", "HedgingDistance",
   "TrailingAwal", "TrailingAwalLock", "TrailingHedging", "TrailingHedgingLock",
+  "EntryIntervalMinutes", "EntryTimeoutMinutes",
 ]);
 
 function validConfig(value: unknown): value is Json {
