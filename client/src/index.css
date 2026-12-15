@@ -4244,6 +4244,34 @@ p {
   grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 11px;
 }
+.pilot-entry-settings {
+  margin: 14px 0;
+  padding: 14px;
+  border: 2px solid #8be56d;
+  border-radius: 12px;
+  background: rgba(139, 229, 109, 0.08);
+}
+.pilot-entry-settings h3 {
+  margin: 0 0 5px;
+  color: #b5ff92;
+  font-size: 1rem;
+}
+.pilot-entry-settings p {
+  margin: 0 0 12px;
+  font-size: 0.9rem;
+}
+.pilot-entry-settings .pilot-config-grid {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+.pilot-dashboard[data-theme="light"] .pilot-entry-settings,
+.pilot-dashboard[data-theme="blue-white"] .pilot-entry-settings {
+  border-color: #397b27;
+  background: rgba(57, 123, 39, 0.08);
+}
+.pilot-dashboard[data-theme="light"] .pilot-entry-settings h3,
+.pilot-dashboard[data-theme="blue-white"] .pilot-entry-settings h3 {
+  color: #27591a;
+}
 .pilot-config-grid select {
   appearance: auto;
 }

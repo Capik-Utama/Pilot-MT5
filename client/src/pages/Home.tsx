@@ -2832,6 +2832,39 @@ ${serializedBody ?? ""}`).byteLength;
             </button>
             <div className="pilot-kicker">KONFIGURASI REMOTE · PILOT</div>
             <h2 id="pilot-config-title">Edit parameter EA</h2>
+            {accountPanel(editingAccount) === "hedgingtrap" && (
+              <section className="pilot-entry-settings" aria-label="Pengaturan entry HedgingTrap">
+                <h3>Pengaturan Entry HedgingTrap</h3>
+                <p>Pilih timeframe untuk entry berulang dan batas waktu siklus entry.</p>
+                <div className="pilot-config-grid">
+                  {EA_CONFIG_CONTRACTS.hedgingtrap.fields
+                    .filter(([key]) =>
+                      key === "EntryIntervalMinutes" || key === "EntryTimeoutMinutes"
+                    )
+                    .map(([key, label, , options]) => (
+                      <label key={key}>
+                        {label}
+                        <select
+                          aria-label={label}
+                          value={Number(editingConfig[key])}
+                          onChange={event =>
+                            setEditingConfig(current => ({
+                              ...current,
+                              [key]: Number(event.target.value),
+                            }))
+                          }
+                        >
+                          {options?.map(([value, optionLabel]) => (
+                            <option key={value} value={value}>
+                              {optionLabel}
+                            </option>
+                          ))}
+                        </select>
+                      </label>
+                    ))}
+                </div>
+              </section>
+            )}
             <div className="pilot-card-name-editor">
               <label>
                 Nama kartu EA
@@ -2949,7 +2982,12 @@ ${serializedBody ?? ""}`).byteLength;
             </p>
             <form onSubmit={saveConfig}>
               <div className="pilot-config-grid">
-                {EA_CONFIG_CONTRACTS[accountPanel(editingAccount)].fields.map(
+                {EA_CONFIG_CONTRACTS[accountPanel(editingAccount)].fields
+                  .filter(([key]) =>
+                    accountPanel(editingAccount) !== "hedgingtrap" ||
+                    (key !== "EntryIntervalMinutes" && key !== "EntryTimeoutMinutes")
+                  )
+                  .map(
                   ([key, label, kind, options]) => (
                     <label
                       key={key}
@@ -3017,7 +3055,8 @@ ${serializedBody ?? ""}`).byteLength;
                       )}
                     </label>
                   )
-                )}
+                  )
+                }
               </div>
               <div className="pilot-modal-actions">
                 <button

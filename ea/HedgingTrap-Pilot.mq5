@@ -22,6 +22,22 @@ input int InputPengecekanPerintahPilotMs = 1000;
 
 // --- ENUMERATIONS ---
 enum ENUM_DISPLAY_CURRENCY { CURR_USD, CURR_USC, CURR_IDR };
+enum ENUM_HT_ENTRY_INTERVAL
+{
+   ENTRY_ALWAYS = 0,
+   ENTRY_M1 = 1, ENTRY_M2 = 2, ENTRY_M3 = 3, ENTRY_M5 = 5,
+   ENTRY_M10 = 10, ENTRY_M15 = 15, ENTRY_M30 = 30,
+   ENTRY_H1 = 60, ENTRY_H2 = 120, ENTRY_H4 = 240,
+   ENTRY_H6 = 360, ENTRY_H8 = 480, ENTRY_H12 = 720, ENTRY_D1 = 1440
+};
+enum ENUM_HT_ENTRY_TIMEOUT
+{
+   TIMEOUT_NO_LIMIT = 0,
+   TIMEOUT_M1 = 1, TIMEOUT_M2 = 2, TIMEOUT_M3 = 3, TIMEOUT_M5 = 5,
+   TIMEOUT_M10 = 10, TIMEOUT_M15 = 15, TIMEOUT_M30 = 30,
+   TIMEOUT_H1 = 60, TIMEOUT_H2 = 120, TIMEOUT_H4 = 240,
+   TIMEOUT_H6 = 360, TIMEOUT_H8 = 480, TIMEOUT_H12 = 720, TIMEOUT_D1 = 1440
+};
 
 // --- INPUT PARAMETERS ---
 input group "=== General Settings ==="
@@ -35,8 +51,8 @@ input double   InpLotMultiplier          = 3;             // Kelipatan lot Hedgi
 input int      InpHedgingDistance        = 5000;             // Jarak Hedging Virtual (poin)
 
 input group "=== Pengaturan Entry HedgingTrap ==="
-input int      InpEntryIntervalMinutes   = 0;                // Entry tiap: 0 = Selalu
-input int      InpEntryTimeoutMinutes    = 0;                // Batas waktu entry: 0 = Tanpa batas
+input ENUM_HT_ENTRY_INTERVAL InpEntryIntervalMinutes = ENTRY_ALWAYS; // Entry tiap candle
+input ENUM_HT_ENTRY_TIMEOUT  InpEntryTimeoutMinutes  = TIMEOUT_NO_LIMIT; // 0 = Tanpa batas
 
 input group "=== Trailing / SL+ Settings ==="
 input int      InpTrailingAwal           = 1250;             // Trailing Awal (jika tidak ada hedging)
@@ -204,8 +220,8 @@ int OnInit()
    HTStartLot = InpStartLot;
    HTLotMultiplier = InpLotMultiplier;
    HTHedgingDistance = InpHedgingDistance;
-   HTEntryIntervalMinutes = InpEntryIntervalMinutes;
-   HTEntryTimeoutMinutes = InpEntryTimeoutMinutes;
+   HTEntryIntervalMinutes = (int)InpEntryIntervalMinutes;
+   HTEntryTimeoutMinutes = (int)InpEntryTimeoutMinutes;
    HTTrailingAwal = InpTrailingAwal;
    HTTrailingAwalLock = InpTrailingAwalLock;
    HTTrailingHedging = InpTrailingHedging;
