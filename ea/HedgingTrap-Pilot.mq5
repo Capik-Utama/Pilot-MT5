@@ -60,7 +60,7 @@ input double   InpTrailingAwalLock       = 250;              // Jarak lock dari 
 
 input group "=== Risk & Target Settings (USD/USC) ==="
 input double   InpBasketSL_USD           = 10000;          // Basket SL (USD/USC, 0 = Disabled)
-input double   InpTargetProfitUSD        = 0;          // Target profit harian realized + floating (USD/USC; 0 = Disabled)
+input double   InpTargetProfitUSD        = 0;          // Target profit basket aktif (USD/USC; 0 = Disabled)
 
 input group "=== AUTO Safety ==="
 
@@ -530,9 +530,7 @@ bool EntryWindowExpired()
 
 void CheckBasketTargets()
 {
-   double openProfitBase = GetTotalPositionsProfitInBase(); 
-   double closedProfitBase = GetClosedProfitInBase();       
-   double totalDailyProfit = openProfitBase + closedProfitBase;
+   double openProfitBase = GetTotalPositionsProfitInBase();
 
    string accCurrency = AccountInfoString(ACCOUNT_CURRENCY);
    bool isCent = IsCentAccount();
@@ -551,10 +549,9 @@ void CheckBasketTargets()
       slLimit     /= 100.0;
    }
 
-   // 1. Eksekusi Target Profit Harian
-   if(HTTargetProfitUSD > 0 && totalDailyProfit >= targetLimit)
+   // 1. Eksekusi TP hanya berdasarkan basket yang sedang terbuka.
+   if(HTTargetProfitUSD > 0 && openProfitBase >= targetLimit)
    {
-      isTargetHitStatus = true;
       CloseAllAndReset();
       return;
    }
@@ -1251,7 +1248,7 @@ void CreateDashboard()
    CreateUIButton("BtnCent", "CENT", 80, 170, 68, 22, clrGray, clrWhite, 12);
 
    CreateUILabel("BasketSLSet", "SL: 0", 235, 198, clrOrange, 10, true);
-   CreateUILabel("TargetProfitSet", "Target Harian: 0", 235, 214, clrLime, 10, true);
+   CreateUILabel("TargetProfitSet", "Target Basket: 0", 235, 214, clrLime, 10, true);
    CreateUILabel("PendingOrders", "Posisi Aktiv: 0", 235, 230, clrWhite, 10, true);
    CreateUILabel("MaxFloat", "Max DD: 0", 235, 246, clrDeepSkyBlue, 11, true);
    CreateUILabel("Running", "Running: 0", 235, 266, clrLime, 11, true);
@@ -1937,7 +1934,7 @@ void RefreshDashboardUI()
    UpdateCurrencyButtonsUI();
 
    string slText = "SL: " + (HTBasketSL_USD > 0 ? FormatCurrency(HTBasketSL_USD) : "DISABLED");
-   string tpText = "Target Harian: " + (HTTargetProfitUSD > 0 ? FormatCurrency(HTTargetProfitUSD) : "DISABLED");
+   string tpText = "Target Basket: " + (HTTargetProfitUSD > 0 ? FormatCurrency(HTTargetProfitUSD) : "DISABLED");
 
    ObjectSetString(0, UIPrefix + "BasketSLSet", OBJPROP_TEXT, slText);
    ObjectSetString(0, UIPrefix + "TargetProfitSet", OBJPROP_TEXT, tpText);
