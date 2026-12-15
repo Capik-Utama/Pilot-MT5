@@ -126,18 +126,18 @@ uint           globalFillingMode = ORDER_FILLING_FOK;
 
 // Max Drawdown / Float Minus Tracking
 double         maxDrawdownToday = 0.0;
-datetime       lastMaxDDResetDay = 0;
+datetime       lastD1ResetCandleTime = 0;
 bool           isAutoResetD1 = true; // Fungsi Auto Reset D1 tetap aktif di background
 
 // Status Target Hit Indicator & Hari Blokir Entry
 bool           isTargetHitStatus = false;
-int            targetHitDay = -1;
 
 // Virtual Trigger Levels
 double         virtualBuyTriggerPrice     = 0.0;
 double         virtualSellTriggerPrice    = 0.0;
 double         virtualHedgingTriggerPrice = 0.0;
 double         virtualTrailingLockPrice   = 0.0;
+int            virtualTrailingLockDirection = 0;
 
 // Forward Declarations
 void CreateDashboard();
@@ -240,15 +240,19 @@ int OnInit()
    trade.SetExpertMagicNumber(HTMagicNumber);
    CheckFillingMode();
    
-   MqlDateTime dt;
-   TimeToStruct(TimeCurrent(), dt);
-   dt.hour = 0; dt.min = 0; dt.sec = 0;
-   resetHistoryTime = StructToTime(dt);
-   lastMaxDDResetDay = dt.day;
+   datetime currentD1Open = iTime(_Symbol, PERIOD_D1, 0);
+   if(currentD1Open <= 0)
+   {
+      MqlDateTime dt;
+      TimeToStruct(TimeCurrent(), dt);
+      dt.hour = 0; dt.min = 0; dt.sec = 0;
+      currentD1Open = StructToTime(dt);
+   }
+   resetHistoryTime = currentD1Open;
+   lastD1ResetCandleTime = currentD1Open;
    maxDrawdownToday = 0.0;
    isTargetHitStatus = false;
-   targetHitDay = -1;
-   
+
    CurrentCurrencyMode = (int)InpDisplayCurrency;
    InpUsdToIdr = HTUSDIDRRate;
 
@@ -303,26 +307,23 @@ void OnDeinit(const int reason)
 void OnTick()
 {
    PilotEnforceAutoBalance();
-   MqlDateTime dt;
-   TimeToStruct(TimeCurrent(), dt);
-   
-   // Reset status otomatis saat berpindah hari (hari baru)
-   if(dt.day != lastMaxDDResetDay)
+   datetime currentD1Open = iTime(_Symbol, PERIOD_D1, 0);
+
+   // Statistik harian hanya berpindah saat candle D1 simbol ini berganti.
+   if(currentD1Open > 0 && currentD1Open != lastD1ResetCandleTime)
    {
-      lastMaxDDResetDay = dt.day;
+      lastD1ResetCandleTime = currentD1Open;
       if(isAutoResetD1)
       {
-         dt.hour = 0; dt.min = 0; dt.sec = 0;
-         resetHistoryTime = StructToTime(dt);
+         resetHistoryTime = currentD1Open;
          maxDrawdownToday = 0.0;
          PilotResetStatistics();
          isTargetHitStatus = false;
-         targetHitDay = -1; 
       }
    }
 
-   // Jika hari ini sudah target hit, jangan lakukan entry baru sama sekali
-   if(isTargetHitStatus && dt.day == targetHitDay)
+   // Jika target sudah tercapai pada candle D1 ini, jangan entry lagi.
+   if(isTargetHitStatus)
    {
       RefreshDashboardUI();
       return;
@@ -359,6 +360,7 @@ void OnTick()
    else
    {
       virtualTrailingLockPrice   = 0.0;
+      virtualTrailingLockDirection = 0;
       virtualHedgingTriggerPrice = 0.0;
    }
 
@@ -557,9 +559,6 @@ void CheckBasketTargets()
    if(HTTargetProfitUSD > 0 && totalDailyProfit >= targetLimit)
    {
       isTargetHitStatus = true;
-      MqlDateTime dt;
-      TimeToStruct(TimeCurrent(), dt);
-      targetHitDay = dt.day; 
       CloseAllAndReset();
       return;
    }
@@ -740,10 +739,6 @@ void ManageVirtualTrailingLock()
    double buyTotalVol     = 0.0;
    double sellPriceVolume = 0.0;
    double sellTotalVol    = 0.0;
-   
-   datetime latestTime      = 0;
-   ENUM_POSITION_TYPE latestType = POSITION_TYPE_BUY;
-   double latestOpenPrice   = 0.0;
 
    for(int i = PositionsTotal() - 1; i >= 0; i--)
    {
@@ -753,7 +748,7 @@ void ManageVirtualTrailingLock()
          double openPrice = PositionGetDouble(POSITION_PRICE_OPEN);
          double vol       = PositionGetDouble(POSITION_VOLUME);
          ENUM_POSITION_TYPE pType = (ENUM_POSITION_TYPE)PositionGetInteger(POSITION_TYPE);
-         
+
          if(pType == POSITION_TYPE_BUY)
          {
             buyPriceVolume += (openPrice * vol);
@@ -766,125 +761,90 @@ void ManageVirtualTrailingLock()
             sellTotalVol    += vol;
             sellCount++;
          }
-
-         datetime posTime = (datetime)PositionGetInteger(POSITION_TIME);
-         if(posTime >= latestTime)
-         {
-            latestTime       = posTime;
-            latestType       = pType;
-            latestOpenPrice  = openPrice;
-         }
       }
    }
 
    double totalVolume = buyTotalVol + sellTotalVol;
-   if(totalVolume <= 0) return;
+   if(totalVolume <= 0.0 || point <= 0.0)
+   {
+      virtualTrailingLockPrice = 0.0;
+      virtualTrailingLockDirection = 0;
+      return;
+   }
 
    bool hasHedging = (buyCount > 0 && sellCount > 0);
-   double bepPrice = 0.0;
-   bool isNetBuy   = false;
-
-   if(!hasHedging)
+   double netVolume = buyTotalVol - sellTotalVol;
+   if(MathAbs(netVolume) <= 1e-8)
    {
-      bepPrice = (buyTotalVol > 0) ? (buyPriceVolume / buyTotalVol) : (sellPriceVolume / sellTotalVol);
-      isNetBuy = (buyTotalVol > 0);
+      // Volume BUY dan SELL seimbang: harga tidak mengubah net P/L, jadi BEP arah tidak ada.
+      virtualTrailingLockPrice = 0.0;
+      virtualTrailingLockDirection = 0;
+      return;
+   }
+
+   bool isNetBuy = (netVolume > 0.0);
+   double bepPrice = isNetBuy
+      ? (buyPriceVolume - sellPriceVolume) / netVolume
+      : (sellPriceVolume - buyPriceVolume) / MathAbs(netVolume);
+   if(bepPrice <= 0.0)
+   {
+      virtualTrailingLockPrice = 0.0;
+      virtualTrailingLockDirection = 0;
+      return;
+   }
+
+   int direction = isNetBuy ? 1 : -1;
+   if(virtualTrailingLockPrice > 0.0 && virtualTrailingLockDirection != direction)
+   {
+      virtualTrailingLockPrice = 0.0;
+      virtualTrailingLockDirection = 0;
+   }
+
+   // Perubahan komposisi basket dapat menggeser BEP; lock harus tetap di sisi profit BEP terbaru.
+   if(virtualTrailingLockPrice > 0.0 &&
+      ((isNetBuy && virtualTrailingLockPrice <= bepPrice) ||
+       (!isNetBuy && virtualTrailingLockPrice >= bepPrice)))
+   {
+      virtualTrailingLockPrice = 0.0;
+      virtualTrailingLockDirection = 0;
+   }
+
+   double triggerDist = (hasHedging ? HTTrailingHedging : HTTrailingAwal) * point;
+   double lockDist = (hasHedging ? HTTrailingHedgingLock : HTTrailingAwalLock) * point;
+   triggerDist = MathMax(triggerDist, 0.0);
+   lockDist = MathMax(lockDist, 0.0);
+
+   if(isNetBuy)
+   {
+      if(bid >= bepPrice + triggerDist)
+      {
+         double targetLock = NormalizeDouble(bid - lockDist, _Digits);
+         if(targetLock > bepPrice &&
+            (virtualTrailingLockPrice == 0.0 || targetLock > virtualTrailingLockPrice))
+         {
+            virtualTrailingLockPrice = targetLock;
+            virtualTrailingLockDirection = direction;
+         }
+      }
+      if(virtualTrailingLockPrice > bepPrice && bid <= virtualTrailingLockPrice)
+         CloseAllAndReset();
    }
    else
    {
-      double netVol = buyTotalVol - sellTotalVol;
-      if(netVol > 0)
+      if(ask <= bepPrice - triggerDist)
       {
-         isNetBuy = true;
-         bepPrice = (buyPriceVolume - sellPriceVolume) / netVol;
-      }
-      else if(netVol < 0)
-      {
-         isNetBuy = false;
-         bepPrice = (sellPriceVolume - buyPriceVolume) / MathAbs(netVol);
-      }
-      else
-      {
-         bepPrice = (buyPriceVolume + sellPriceVolume) / totalVolume;
-         isNetBuy = true;
-      }
-   }
-
-   if(!hasHedging)
-   {
-      double triggerDist = HTTrailingAwal * point;
-      double lockDist    = HTTrailingAwalLock * point;
-
-      if(latestType == POSITION_TYPE_BUY)
-      {
-         if(bid >= latestOpenPrice + triggerDist)
+         double targetLock = NormalizeDouble(ask + lockDist, _Digits);
+         if(targetLock < bepPrice &&
+            (virtualTrailingLockPrice == 0.0 || targetLock < virtualTrailingLockPrice))
          {
-            double targetLock = NormalizeDouble(bid - lockDist, _Digits);
-            if(virtualTrailingLockPrice == 0.0 || targetLock > virtualTrailingLockPrice)
-            {
-               virtualTrailingLockPrice = targetLock;
-            }
-         }
-         if(virtualTrailingLockPrice > 0.0 && bid <= virtualTrailingLockPrice) CloseAllAndReset();
-      }
-      else if(latestType == POSITION_TYPE_SELL)
-      {
-         if(ask <= latestOpenPrice - triggerDist)
-         {
-            double targetLock = NormalizeDouble(ask + lockDist, _Digits);
-            if(virtualTrailingLockPrice == 0.0 || targetLock < virtualTrailingLockPrice)
-            {
-               virtualTrailingLockPrice = targetLock;
-            }
-         }
-         if(virtualTrailingLockPrice > 0.0 && ask >= virtualTrailingLockPrice) CloseAllAndReset();
-      }
-   }
-   else
-   {
-      double triggerDist = HTTrailingHedging * point;
-      double lockDist    = HTTrailingHedgingLock * point;
-
-      if(isNetBuy)
-      {
-         if(bid >= (bepPrice + triggerDist))
-         {
-            double targetLock = NormalizeDouble(bid - lockDist, _Digits);
-            if(targetLock > bepPrice)
-            {
-               if(virtualTrailingLockPrice == 0.0 || targetLock > virtualTrailingLockPrice)
-               {
-                  virtualTrailingLockPrice = targetLock;
-               }
-            }
-         }
-
-         if(virtualTrailingLockPrice > 0.0 && bid <= virtualTrailingLockPrice)
-         {
-            CloseAllAndReset();
+            virtualTrailingLockPrice = targetLock;
+            virtualTrailingLockDirection = direction;
          }
       }
-      else
-      {
-         if(ask <= (bepPrice - triggerDist))
-         {
-            double targetLock = NormalizeDouble(ask + lockDist, _Digits);
-            if(targetLock < bepPrice)
-            {
-               if(virtualTrailingLockPrice == 0.0 || targetLock < virtualTrailingLockPrice)
-               {
-                  virtualTrailingLockPrice = targetLock;
-               }
-            }
-         }
-
-         if(virtualTrailingLockPrice > 0.0 && ask >= virtualTrailingLockPrice)
-         {
-            CloseAllAndReset();
-         }
-      }
+      if(virtualTrailingLockPrice > 0.0 && virtualTrailingLockPrice < bepPrice && ask >= virtualTrailingLockPrice)
+         CloseAllAndReset();
    }
 }
-
 //+------------------------------------------------------------------+
 //| PENGGAMBARAN GARIS VIRTUAL DI CHART                              |
 //+------------------------------------------------------------------+
@@ -1092,13 +1052,9 @@ bool CloseAllAndReset()
    virtualSellTriggerPrice    = 0.0;
    virtualHedgingTriggerPrice = 0.0;
    virtualTrailingLockPrice   = 0.0;
-   resetHistoryTime            = TimeCurrent();
-   maxDrawdownToday            = 0.0;
-   isTargetHitStatus           = false;
-   targetHitDay                = -1;
+   virtualTrailingLockDirection = 0;
    entryCycleStartTime          = 0;
    lastEntryBarTime             = 0;
-   PilotResetStatistics();
    DeleteVirtualLines();
    return true;
 }
@@ -1178,7 +1134,6 @@ void OnChartEvent(const int id, const long &lparam, const double &dparam, const 
          resetHistoryTime = TimeCurrent();
          maxDrawdownToday = 0.0;
          isTargetHitStatus = false;
-         targetHitDay = -1;
       }
       
       ObjectSetInteger(0, sparam, OBJPROP_STATE, false);
@@ -2052,7 +2007,6 @@ void PilotPollCommands()
       resetHistoryTime = TimeCurrent();
       maxDrawdownToday = 0.0;
       isTargetHitStatus = false;
-      targetHitDay = -1;
       PilotResetStatistics();
       success = true;
       result = "Statistik profit dan state HedgingTrap direset.";
