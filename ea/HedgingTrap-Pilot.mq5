@@ -55,8 +55,8 @@ input ENUM_HT_ENTRY_INTERVAL InpEntryIntervalMinutes = ENTRY_ALWAYS; // Jeda can
 input ENUM_HT_ENTRY_TIMEOUT  InpEntryTimeoutMinutes  = TIMEOUT_NO_LIMIT; // 0 = Tanpa batas
 
 input group "=== Trailing Settings ==="
-input int      InpTrailingAwal           = 1250;             // Jarak aktivasi dari BEP (point, bukan nilai USD)
-input int      InpTrailingAwalLock       = 250;              // Jarak trailing dari harga berjalan (point); 0 = TP pada jarak aktivasi
+input double   InpTrailingAwal           = 1250;             // Aktivasi saat floating profit basket mencapai nominal mata uang akun
+input double   InpTrailingAwalLock       = 250;              // Jarak lock dari puncak floating profit (mata uang akun); 0 = TP pada aktivasi
 
 input group "=== Risk & Target Settings (USD/USC) ==="
 input double   InpBasketSL_USD           = 10000;          // Basket SL (USD/USC, 0 = Disabled)
@@ -105,8 +105,8 @@ datetime       lastEntryBarTime = 0;
 int            lastEntryIntervalMinutes = -1;
 datetime       lastCompletedEntryBarTime = 0;
 string         lastCompletedEntryStateKey = "";
-int            HTTrailingAwal = 1250;
-int            HTTrailingAwalLock = 250;
+double         HTTrailingAwal = 1250;
+double         HTTrailingAwalLock = 250;
 double         HTBasketSL_USD = 10000;
 double         HTTargetProfitUSD = 0;
 double         HTUSDIDRRate = 18000;
@@ -132,8 +132,8 @@ bool           isTargetHitStatus = false;
 double         virtualBuyTriggerPrice     = 0.0;
 double         virtualSellTriggerPrice    = 0.0;
 double         virtualHedgingTriggerPrice = 0.0;
-double         virtualTrailingLockPrice   = 0.0;
-int            virtualTrailingLockDirection = 0;
+double         virtualTrailingPeakProfit = 0.0;
+bool           virtualTrailingActive = false;
 
 // Forward Declarations
 void CreateDashboard();
@@ -275,7 +275,8 @@ int OnInit()
    virtualBuyTriggerPrice     = 0.0;
    virtualSellTriggerPrice    = 0.0;
    virtualHedgingTriggerPrice = 0.0;
-   virtualTrailingLockPrice   = 0.0;
+   virtualTrailingPeakProfit = 0.0;
+   virtualTrailingActive = false;
 
    CreateDashboard();
    RefreshDashboardUI();
@@ -354,8 +355,8 @@ void OnTick()
    }
    else
    {
-      virtualTrailingLockPrice   = 0.0;
-      virtualTrailingLockDirection = 0;
+      virtualTrailingPeakProfit = 0.0;
+      virtualTrailingActive = false;
       virtualHedgingTriggerPrice = 0.0;
    }
 
@@ -695,132 +696,42 @@ void ManageVirtualHedging()
 //+------------------------------------------------------------------+
 void ManageVirtualTrailingLock()
 {
-   double point = SymbolInfoDouble(_Symbol, SYMBOL_POINT);
-   double bid   = SymbolInfoDouble(_Symbol, SYMBOL_BID);
-   double ask   = SymbolInfoDouble(_Symbol, SYMBOL_ASK);
-
-   int buyCount  = 0;
-   int sellCount = 0;
-   double buyPriceVolume  = 0.0;
-   double buyTotalVol     = 0.0;
-   double sellPriceVolume = 0.0;
-   double sellTotalVol    = 0.0;
-
-   for(int i = PositionsTotal() - 1; i >= 0; i--)
+   if(GetActivePositionCount() <= 0)
    {
-      ulong ticket = PositionGetTicket(i);
-      if(ticket > 0 && PositionGetString(POSITION_SYMBOL) == _Symbol && PositionGetInteger(POSITION_MAGIC) == HTMagicNumber)
-      {
-         double openPrice = PositionGetDouble(POSITION_PRICE_OPEN);
-         double vol       = PositionGetDouble(POSITION_VOLUME);
-         ENUM_POSITION_TYPE pType = (ENUM_POSITION_TYPE)PositionGetInteger(POSITION_TYPE);
-
-         if(pType == POSITION_TYPE_BUY)
-         {
-            buyPriceVolume += (openPrice * vol);
-            buyTotalVol    += vol;
-            buyCount++;
-         }
-         else if(pType == POSITION_TYPE_SELL)
-         {
-            sellPriceVolume += (openPrice * vol);
-            sellTotalVol    += vol;
-            sellCount++;
-         }
-      }
-   }
-
-   double totalVolume = buyTotalVol + sellTotalVol;
-   if(totalVolume <= 0.0 || point <= 0.0)
-   {
-      virtualTrailingLockPrice = 0.0;
-      virtualTrailingLockDirection = 0;
+      virtualTrailingPeakProfit = 0.0;
+      virtualTrailingActive = false;
       return;
    }
 
-   double netVolume = buyTotalVol - sellTotalVol;
-   if(MathAbs(netVolume) <= 1e-8)
+   // Ambil P/L floating mentah dalam mata uang akun tanpa konversi USD/USC.
+   // Nilai 5 berarti 5 unit mata uang akun.
+   double basketProfit = GetTotalPositionsProfitInBase();
+   double triggerAmount = MathMax(HTTrailingAwal, 0.0);
+   double lockAmount = MathMax(HTTrailingAwalLock, 0.0);
+
+   if(!virtualTrailingActive && basketProfit >= triggerAmount)
    {
-      // Volume BUY dan SELL seimbang: harga tidak mengubah net P/L, jadi BEP arah tidak ada.
-      virtualTrailingLockPrice = 0.0;
-      virtualTrailingLockDirection = 0;
+      virtualTrailingActive = true;
+      virtualTrailingPeakProfit = basketProfit;
+   }
+   if(!virtualTrailingActive) return;
+
+   if(basketProfit > virtualTrailingPeakProfit)
+      virtualTrailingPeakProfit = basketProfit;
+
+   if(lockAmount <= 0.0)
+   {
+      // Lock 0 means close the basket as soon as the activation threshold is reached.
+      if(basketProfit >= triggerAmount) CloseAllAndReset();
       return;
    }
 
-   bool isNetBuy = (netVolume > 0.0);
-   double bepPrice = isNetBuy
-      ? (buyPriceVolume - sellPriceVolume) / netVolume
-      : (sellPriceVolume - buyPriceVolume) / MathAbs(netVolume);
-   if(bepPrice <= 0.0)
-   {
-      virtualTrailingLockPrice = 0.0;
-      virtualTrailingLockDirection = 0;
-      return;
-   }
-
-   int direction = isNetBuy ? 1 : -1;
-   if(virtualTrailingLockPrice > 0.0 && virtualTrailingLockDirection != direction)
-   {
-      virtualTrailingLockPrice = 0.0;
-      virtualTrailingLockDirection = 0;
-   }
-
-   // Perubahan komposisi basket dapat menggeser BEP; lock harus tetap di sisi profit BEP terbaru.
-   if(virtualTrailingLockPrice > 0.0 &&
-      ((isNetBuy && virtualTrailingLockPrice <= bepPrice) ||
-       (!isNetBuy && virtualTrailingLockPrice >= bepPrice)))
-   {
-      virtualTrailingLockPrice = 0.0;
-      virtualTrailingLockDirection = 0;
-   }
-
-   double triggerDist = HTTrailingAwal * point;
-   double lockDist = HTTrailingAwalLock * point;
-   triggerDist = MathMax(triggerDist, 0.0);
-   lockDist = MathMax(lockDist, 0.0);
-
-   if(lockDist <= 0.0)
-   {
-      // Lock 0 mengubah level aktivasi trailing menjadi TP langsung dari BEP.
-      virtualTrailingLockPrice = 0.0;
-      virtualTrailingLockDirection = 0;
-      if((isNetBuy && bid >= bepPrice + triggerDist) ||
-         (!isNetBuy && ask <= bepPrice - triggerDist))
-         CloseAllAndReset();
-      return;
-   }
-
-   if(isNetBuy)
-   {
-      if(bid >= bepPrice + triggerDist)
-      {
-         double targetLock = NormalizeDouble(bid - lockDist, _Digits);
-         if(targetLock > bepPrice &&
-            (virtualTrailingLockPrice == 0.0 || targetLock > virtualTrailingLockPrice))
-         {
-            virtualTrailingLockPrice = targetLock;
-            virtualTrailingLockDirection = direction;
-         }
-      }
-      if(virtualTrailingLockPrice > bepPrice && bid <= virtualTrailingLockPrice)
-         CloseAllAndReset();
-   }
-   else
-   {
-      if(ask <= bepPrice - triggerDist)
-      {
-         double targetLock = NormalizeDouble(ask + lockDist, _Digits);
-         if(targetLock < bepPrice &&
-            (virtualTrailingLockPrice == 0.0 || targetLock < virtualTrailingLockPrice))
-         {
-            virtualTrailingLockPrice = targetLock;
-            virtualTrailingLockDirection = direction;
-         }
-      }
-      if(virtualTrailingLockPrice > 0.0 && virtualTrailingLockPrice < bepPrice && ask >= virtualTrailingLockPrice)
-         CloseAllAndReset();
-   }
+   // Close after floating basket profit retraces by the configured amount from its peak.
+   double lockedProfit = virtualTrailingPeakProfit - lockAmount;
+   if(basketProfit <= lockedProfit)
+      CloseAllAndReset();
 }
+
 //+------------------------------------------------------------------+
 //| PENGGAMBARAN GARIS VIRTUAL DI CHART                              |
 //+------------------------------------------------------------------+
@@ -862,10 +773,7 @@ void DrawVirtualLines()
          DrawHLine("HedgingTrigger", virtualHedgingTriggerPrice, clrOrange, STYLE_DASH);
       }
 
-      if(virtualTrailingLockPrice > 0)
-      {
-         DrawHLine("TrailingLock", virtualTrailingLockPrice, clrLime, STYLE_SOLID);
-      }
+      ObjectDelete(0, LinePrefix + "TrailingLock");
    }
    ChartRedraw(0);
 }
@@ -1027,8 +935,8 @@ bool CloseAllAndReset()
    virtualBuyTriggerPrice     = 0.0;
    virtualSellTriggerPrice    = 0.0;
    virtualHedgingTriggerPrice = 0.0;
-   virtualTrailingLockPrice   = 0.0;
-   virtualTrailingLockDirection = 0;
+   virtualTrailingPeakProfit = 0.0;
+   virtualTrailingActive = false;
    entryCycleStartTime          = 0;
    lastEntryBarTime             = 0;
    DeleteVirtualLines();
@@ -1048,7 +956,8 @@ void ClosePositionsByDirection(ENUM_POSITION_TYPE posType)
          }
       }
    }
-   virtualTrailingLockPrice   = 0.0;
+   virtualTrailingPeakProfit = 0.0;
+   virtualTrailingActive = false;
    virtualHedgingTriggerPrice = 0.0;
 }
 
@@ -1694,10 +1603,8 @@ string PilotConfigJson()
       ",\"HedgingDistance\":" + IntegerToString(HTHedgingDistance) +
          ",\"EntryIntervalMinutes\":" + IntegerToString(HTEntryIntervalMinutes) +
          ",\"EntryTimeoutMinutes\":" + IntegerToString(HTEntryTimeoutMinutes) +
-      ",\"TrailingAwal\":" + IntegerToString(HTTrailingAwal) +
-      ",\"TrailingAwalLock\":" + IntegerToString(HTTrailingAwalLock) +
-      ",\"TrailingHedging\":" + IntegerToString(HTTrailingAwal) +
-      ",\"TrailingHedgingLock\":" + IntegerToString(HTTrailingAwalLock) +
+      ",\"TrailingAwal\":" + DoubleToString(HTTrailingAwal, 8) +
+      ",\"TrailingAwalLock\":" + DoubleToString(HTTrailingAwalLock, 8) +
       ",\"BasketSL_USD\":" + DoubleToString(HTBasketSL_USD, 8) +
       ",\"TargetProfitUSD\":" + DoubleToString(HTTargetProfitUSD, 8) +
       ",\"DisplayCurrency\":" + IntegerToString(CurrentCurrencyMode) +
@@ -1759,8 +1666,12 @@ bool PilotApplyConfig(const string json)
    int hedgeDistance = (int)PilotJsonNumber(json, "HedgingDistance", HTHedgingDistance);
    int entryInterval = (int)PilotJsonNumber(json, "EntryIntervalMinutes", HTEntryIntervalMinutes);
    int entryTimeout = (int)PilotJsonNumber(json, "EntryTimeoutMinutes", HTEntryTimeoutMinutes);
-   int trailingStart = (int)PilotJsonNumber(json, "TrailingAwal", HTTrailingAwal);
-   int trailingStartLock = (int)PilotJsonNumber(json, "TrailingAwalLock", HTTrailingAwalLock);
+   double trailingStart = PilotJsonHasKey(json, "TrailingAwal")
+      ? PilotJsonNumber(json, "TrailingAwal", HTTrailingAwal)
+      : PilotJsonNumber(json, "TrailingHedging", HTTrailingAwal);
+   double trailingStartLock = PilotJsonHasKey(json, "TrailingAwalLock")
+      ? PilotJsonNumber(json, "TrailingAwalLock", HTTrailingAwalLock)
+      : PilotJsonNumber(json, "TrailingHedgingLock", HTTrailingAwalLock);
    double basketSL = PilotJsonNumber(json, "BasketSL_USD", HTBasketSL_USD);
    double target = PilotJsonNumber(json, "TargetProfitUSD", HTTargetProfitUSD);
    int displayCurrency = (int)PilotJsonNumber(json, "DisplayCurrency", CurrentCurrencyMode);
@@ -1770,7 +1681,7 @@ bool PilotApplyConfig(const string json)
       multiplier < 0.000001 || multiplier > 100 || hedgeDistance < 0 || hedgeDistance > 1000000 ||
       (entryInterval != 0 && entryInterval != 1 && entryInterval != 2 && entryInterval != 3 && entryInterval != 5 && entryInterval != 10 && entryInterval != 15 && entryInterval != 30 && entryInterval != 60 && entryInterval != 120 && entryInterval != 240 && entryInterval != 360 && entryInterval != 480 && entryInterval != 720 && entryInterval != 1440) ||
       (entryTimeout != 0 && entryTimeout != 1 && entryTimeout != 2 && entryTimeout != 3 && entryTimeout != 5 && entryTimeout != 10 && entryTimeout != 15 && entryTimeout != 30 && entryTimeout != 60 && entryTimeout != 120 && entryTimeout != 240 && entryTimeout != 360 && entryTimeout != 480 && entryTimeout != 720 && entryTimeout != 1440) ||
-      trailingStart < 0 || trailingStart > 1000000 || trailingStartLock < 0 || trailingStartLock > 1000000 ||
+      trailingStart < 0 || trailingStart > 1e12 || trailingStartLock < 0 || trailingStartLock > 1e12 ||
       basketSL < 0 || basketSL > 1e12 || target < 0 || target > 1e12 ||
       displayCurrency < 0 || displayCurrency > 2 || rate < 0.0001 || rate > 1e9)
       return false;
@@ -1861,7 +1772,8 @@ bool PilotClosePositionsMatching(const int direction, const bool profitableOnly,
       virtualBuyTriggerPrice = 0.0;
       virtualSellTriggerPrice = 0.0;
       virtualHedgingTriggerPrice = 0.0;
-      virtualTrailingLockPrice = 0.0;
+      virtualTrailingPeakProfit = 0.0;
+      virtualTrailingActive = false;
       DeleteVirtualLines();
    }
    result = profitableOnly ? StringFormat("Posisi profit ditutup: %d; gagal: %d.", closed, failures) :
@@ -2051,23 +1963,8 @@ void RefreshDashboardUI()
    {
       statusStr = "Status: TARGET HIT";
    }
-   else if(virtualTrailingLockPrice > 0.0)
-   {
-      // Cek apakah net posisi atau posisi terakhir adalah Buy/Sell saat trailing lock aktif
-      double buyVol = 0.0, sellVol = 0.0;
-      for(int i = PositionsTotal() - 1; i >= 0; i--)
-      {
-         ulong ticket = PositionGetTicket(i);
-         if(ticket > 0 && PositionGetString(POSITION_SYMBOL) == _Symbol && PositionGetInteger(POSITION_MAGIC) == HTMagicNumber)
-         {
-            if(PositionGetInteger(POSITION_TYPE) == POSITION_TYPE_BUY) buyVol += PositionGetDouble(POSITION_VOLUME);
-            else if(PositionGetInteger(POSITION_TYPE) == POSITION_TYPE_SELL) sellVol += PositionGetDouble(POSITION_VOLUME);
-         }
-      }
-      
-      if(buyVol >= sellVol) statusStr = "Status: TS Buy";
-      else statusStr = "Status: TS Sell";
-   }
+   else if(virtualTrailingActive)
+      statusStr = "Status: Trailing Aktif";
    else
    {
       statusStr = "Status: Running";

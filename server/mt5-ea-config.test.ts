@@ -152,6 +152,46 @@ describe("MT5 EA configuration contracts", () => {
     ).toBe(false);
   });
 
+  it("uses decimal USD/USC trailing values and accepts hidden legacy aliases", () => {
+    const config = panelConfig("hedgingtrap");
+    expect(config).toMatchObject({ TrailingAwal: 1250, TrailingAwalLock: 250 });
+    const fields = EA_CONFIG_CONTRACTS.hedgingtrap.fields;
+    expect(fields).toEqual(
+      expect.arrayContaining([
+        ["TrailingAwal", "Trailing awal (USD/USC)", "number"],
+        [
+          "TrailingAwalLock",
+          "Trailing awal lock dari puncak profit (USD/USC; 0 = TP)",
+          "number",
+        ],
+      ])
+    );
+    expect(fields.map(([key]) => key)).not.toContain("TrailingHedging");
+    expect(fields.map(([key]) => key)).not.toContain("TrailingHedgingLock");
+
+    const decimalConfig = {
+      ...config,
+      TrailingAwal: 5.5,
+      TrailingAwalLock: 1.25,
+      TrailingHedging: 5.5,
+      TrailingHedgingLock: 1.25,
+    };
+    expect(validateEaConfig("hedgingtrap", decimalConfig, true)).toBe(true);
+    expect(
+      validateEaConfig(
+        "hedgingtrap",
+        { ...decimalConfig, TrailingHedging: -0.01 },
+        true
+      )
+    ).toBe(false);
+    expect(
+      panelConfig("hedgingtrap", {
+        TrailingHedging: 7.5,
+        TrailingHedgingLock: 2.25,
+      })
+    ).toMatchObject({ TrailingAwal: 7.5, TrailingAwalLock: 2.25 });
+  });
+
   it("exposes strategy fields for all active EA panels", () => {
     expect(Object.keys(EA_CONFIG_CONTRACTS)).toEqual([
       "trend-by-capik",
