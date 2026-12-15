@@ -760,54 +760,76 @@ void ClosePositionBulk(ulong ticket)
 //+------------------------------------------------------------------+
 //| TUTUP SEMUA POSISI/PENDING ORDER, LALU MULAI SIKLUS BARU          |
 //+------------------------------------------------------------------+
+void DeleteOrderBulk(ulong ticket)
+{
+   if(!OrderSelect(ticket)) return;
+
+   MqlTradeRequest request;
+   MqlTradeResult  result;
+   ZeroMemory(request);
+   ZeroMemory(result);
+
+   request.action       = TRADE_ACTION_REMOVE;
+   request.order        = ticket;
+   request.symbol       = OrderGetString(ORDER_SYMBOL);
+   request.magic        = (ulong)OrderGetInteger(ORDER_MAGIC);
+   request.type_filling = (ENUM_ORDER_TYPE_FILLING)globalFillingMode;
+
+   if(!OrderSendAsync(request, result))
+      Print("Gagal OrderSendAsync Bulk Delete. Ticket: ", ticket, " Error: ", GetLastError());
+}
+
 bool CloseAllAndReset()
 {
-   trade.SetAsyncMode(false);
-   int failures = 0;
+   // Kirim semua request close dalam satu batch terlebih dahulu. Jangan
+   // menunggu satu posisi selesai sebelum request posisi berikutnya dikirim.
+   for(int i = PositionsTotal() - 1; i >= 0; i--)
+   {
+      ulong ticket = PositionGetTicket(i);
+      if(ticket == 0 || !PositionSelectByTicket(ticket)) continue;
+      if(PositionGetString(POSITION_SYMBOL) != _Symbol ||
+         (ulong)PositionGetInteger(POSITION_MAGIC) != HTMagicNumber) continue;
+      ClosePositionBulk(ticket);
+   }
+   for(int i = OrdersTotal() - 1; i >= 0; i--)
+   {
+      ulong ticket = OrderGetTicket(i);
+      if(ticket == 0 || !OrderSelect(ticket)) continue;
+      if(OrderGetString(ORDER_SYMBOL) != _Symbol ||
+         (ulong)OrderGetInteger(ORDER_MAGIC) != HTMagicNumber) continue;
+      DeleteOrderBulk(ticket);
+   }
 
-   // A close request can change the position list while it is being iterated.
-   // Repeat until the list is empty so no position from the old cycle remains.
+   // Request async bisa selesai setelah fungsi kembali. Tunggu sebentar, lalu
+   // kirim ulang hanya item yang masih tersisa sebagai batch baru.
    for(int attempt = 0; attempt < 10; attempt++)
    {
+      Sleep(100);
+
+      bool managedOrderRemains = false;
+      for(int i = OrdersTotal() - 1; i >= 0; i--)
+      {
+         ulong ticket = OrderGetTicket(i);
+         if(ticket > 0 && OrderSelect(ticket) &&
+            OrderGetString(ORDER_SYMBOL) == _Symbol &&
+            (ulong)OrderGetInteger(ORDER_MAGIC) == HTMagicNumber)
+         {
+            managedOrderRemains = true;
+            DeleteOrderBulk(ticket);
+         }
+      }
       for(int i = PositionsTotal() - 1; i >= 0; i--)
       {
          ulong ticket = PositionGetTicket(i);
          if(ticket == 0 || !PositionSelectByTicket(ticket)) continue;
          if(PositionGetString(POSITION_SYMBOL) != _Symbol ||
             (ulong)PositionGetInteger(POSITION_MAGIC) != HTMagicNumber) continue;
-
-         bool sent = trade.PositionClose(ticket);
-         uint code = trade.ResultRetcode();
-         if(!sent || (code != TRADE_RETCODE_DONE && code != TRADE_RETCODE_DONE_PARTIAL))
-         {
-            failures++;
-            PrintFormat("HedgingTrap Close All gagal menutup posisi %I64u: %u %s",
-                        ticket, code, trade.ResultRetcodeDescription());
-         }
+         ClosePositionBulk(ticket);
       }
 
-      // HedgingTrap normally uses virtual hedging, but also remove any managed
-      // pending order so the next cycle always starts from a clean account state.
-      for(int i = OrdersTotal() - 1; i >= 0; i--)
+      if(GetActivePositionCount() == 0 && !managedOrderRemains)
       {
-         ulong ticket = OrderGetTicket(i);
-         if(ticket == 0 || !OrderSelect(ticket)) continue;
-         if(OrderGetString(ORDER_SYMBOL) != _Symbol ||
-            (ulong)OrderGetInteger(ORDER_MAGIC) != HTMagicNumber) continue;
-
-         bool deleted = trade.OrderDelete(ticket);
-         uint code = trade.ResultRetcode();
-         if(!deleted || code != TRADE_RETCODE_DONE)
-         {
-            failures++;
-            PrintFormat("HedgingTrap Close All gagal menghapus pending order %I64u: %u %s",
-                        ticket, code, trade.ResultRetcodeDescription());
-         }
-      }
-
-      if(GetActivePositionCount() == 0)
-      {
-         bool managedOrderRemains = false;
+         bool orderStillRemains = false;
          for(int i = OrdersTotal() - 1; i >= 0; i--)
          {
             ulong ticket = OrderGetTicket(i);
@@ -815,13 +837,12 @@ bool CloseAllAndReset()
                OrderGetString(ORDER_SYMBOL) == _Symbol &&
                (ulong)OrderGetInteger(ORDER_MAGIC) == HTMagicNumber)
             {
-               managedOrderRemains = true;
+               orderStillRemains = true;
                break;
             }
          }
-         if(!managedOrderRemains) break;
+         if(!orderStillRemains) break;
       }
-      Sleep(100);
    }
 
    if(GetActivePositionCount() > 0)
@@ -851,7 +872,6 @@ bool CloseAllAndReset()
    targetHitDay                = -1;
    PilotResetStatistics();
    DeleteVirtualLines();
-   if(failures > 0) PrintFormat("HedgingTrap Close All selesai setelah retry; kegagalan sementara: %d.", failures);
    return true;
 }
 
