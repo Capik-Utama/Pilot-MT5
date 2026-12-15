@@ -167,6 +167,11 @@ describe("MT5 EA configuration contracts", () => {
 
   it("exposes all requested HedgingTrap entry and candle-timeout choices", () => {
     const fields = EA_CONFIG_CONTRACTS.hedgingtrap.fields;
+    expect(fields.slice(0, 3).map(([key]) => key)).toEqual([
+      "TradeComment",
+      "EntryIntervalMinutes",
+      "EntryTimeoutMinutes",
+    ]);
     const intervals = fields.find(([key]) => key === "EntryIntervalMinutes");
     const timeouts = fields.find(([key]) => key === "EntryTimeoutMinutes");
     const expected = [

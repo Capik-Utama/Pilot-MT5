@@ -33,8 +33,10 @@ input int      InpInitialPendingDistance = 250;              // Jarak Trigger Aw
 input double   InpStartLot               = 0.01;            // Lot Awal
 input double   InpLotMultiplier          = 3;             // Kelipatan lot Hedging
 input int      InpHedgingDistance        = 5000;             // Jarak Hedging Virtual (poin)
-input int      InpEntryIntervalMinutes   = 0;                // Entry tiap candle (0 = selalu)
-input int      InpEntryTimeoutMinutes    = 0;                // Batas waktu entry (0 = tanpa batas)
+
+input group "=== Pengaturan Entry HedgingTrap ==="
+input int      InpEntryIntervalMinutes   = 0;                // Entry tiap: 0 = Selalu
+input int      InpEntryTimeoutMinutes    = 0;                // Batas waktu entry: 0 = Tanpa batas
 
 input group "=== Trailing / SL+ Settings ==="
 input int      InpTrailingAwal           = 1250;             // Trailing Awal (jika tidak ada hedging)
