@@ -155,6 +155,7 @@ bool IsCentAccount();
 double GetTotalPositionsProfitInBase();
 double GetClosedProfitInBase();
 int GetActivePositionCount();
+bool HasManagedCycle();
 void PilotOnTimer();
 void PilotSendTelemetry();
 void PilotPollCommands();
@@ -325,7 +326,7 @@ void OnTick()
 
    int activeCount = GetActivePositionCount();
 
-   if(isAutoTradingActive && activeCount == 0 && !isTargetHitStatus)
+   if(isAutoTradingActive && activeCount == 0 && !HasManagedCycle() && !isTargetHitStatus)
    {
       CheckVirtualInitialTrigger();
    }
@@ -570,7 +571,8 @@ void CheckBasketTargets()
 //+------------------------------------------------------------------+
 void CheckVirtualInitialTrigger()
 {
-   if(isTargetHitStatus) return;
+   // Entry awal hanya boleh membentuk siklus baru jika siklus lama benar-benar kosong.
+   if(isTargetHitStatus || HasManagedCycle()) return;
    string tradingHoursReason = "";
    if(!PilotTradingHoursAllow(tradingHoursReason)) return;
 
@@ -1257,6 +1259,27 @@ int GetActivePositionCount()
       if (ticket > 0 && PositionGetString(POSITION_SYMBOL) == _Symbol && PositionGetInteger(POSITION_MAGIC) == HTMagicNumber) count++;
    }
    return count;
+}
+
+bool HasManagedCycle()
+{
+   for(int i = PositionsTotal() - 1; i >= 0; i--)
+   {
+      ulong ticket = PositionGetTicket(i);
+      if(ticket > 0 && PositionGetString(POSITION_SYMBOL) == _Symbol &&
+         (ulong)PositionGetInteger(POSITION_MAGIC) == HTMagicNumber)
+         return true;
+   }
+
+   for(int i = OrdersTotal() - 1; i >= 0; i--)
+   {
+      ulong ticket = OrderGetTicket(i);
+      if(ticket > 0 && OrderSelect(ticket) && OrderGetString(ORDER_SYMBOL) == _Symbol &&
+         (ulong)OrderGetInteger(ORDER_MAGIC) == HTMagicNumber)
+         return true;
+   }
+
+   return false;
 }
 
 //+------------------------------------------------------------------+
