@@ -229,12 +229,14 @@ export function validateEaConfig(
       ? legacyTrendTimeRanges[key]
       : contract.ranges[key];
     const isInteger = contract.integerKeys.includes(key) || isLegacyKey;
+    const selectOptions = contract.fields.find(([fieldKey]) => fieldKey === key)?.[3];
     return Boolean(
       (key in contract.defaults || isLegacyKey) &&
         range &&
         field >= range[0] &&
         field <= range[1] &&
-        (!isInteger || Number.isInteger(field))
+        (!isInteger || Number.isInteger(field)) &&
+        (!selectOptions || selectOptions.some(([option]) => option === field))
     );
   };
   if (

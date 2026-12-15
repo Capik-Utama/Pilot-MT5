@@ -172,6 +172,9 @@ bool PilotClosePositions(const int direction, string &result);
 void PilotResetStatistics();
 ENUM_TIMEFRAMES EntryIntervalTimeframe();
 bool EntryIntervalAllows();
+ENUM_TIMEFRAMES EntryTimeoutTimeframe();
+void RestoreEntryCycleState();
+bool MarketEntryExecuted(const bool requestAccepted);
 void MarkEntryOpened();
 bool EntryWindowExpired();
 
@@ -229,6 +232,7 @@ int OnInit()
    PilotRemoteActive = EnablePilotRemote && EAConnectionToken != "" && !MQLInfoInteger(MQL_TESTER);
    PilotRestoreConfigState();
    trade.SetExpertMagicNumber(HTMagicNumber);
+   RestoreEntryCycleState();
    PilotModeSynced = !PilotRemoteActive;
    PilotUserSelectedAuto = !PilotRemoteActive;
    isAutoTradingActive = false; // Mode remote menunggu server; mode lokal harus lolos guard kesehatan akun.
@@ -366,6 +370,63 @@ ENUM_TIMEFRAMES EntryIntervalTimeframe()
    return PERIOD_CURRENT;
 }
 
+ENUM_TIMEFRAMES EntryTimeoutTimeframe()
+{
+   switch(HTEntryTimeoutMinutes)
+   {
+      case 1: return PERIOD_M1;
+      case 2: return PERIOD_M2;
+      case 3: return PERIOD_M3;
+      case 5: return PERIOD_M5;
+      case 10: return PERIOD_M10;
+      case 15: return PERIOD_M15;
+      case 30: return PERIOD_M30;
+      case 60: return PERIOD_H1;
+      case 120: return PERIOD_H2;
+      case 240: return PERIOD_H4;
+      case 360: return PERIOD_H6;
+      case 480: return PERIOD_H8;
+      case 720: return PERIOD_H12;
+      case 1440: return PERIOD_D1;
+   }
+   return PERIOD_CURRENT;
+}
+
+void RestoreEntryCycleState()
+{
+   datetime earliestPositionTime = 0;
+   datetime latestPositionTime = 0;
+   for(int i = PositionsTotal() - 1; i >= 0; i--)
+   {
+      ulong ticket = PositionGetTicket(i);
+      if(ticket == 0 || !PositionSelectByTicket(ticket)) continue;
+      if(PositionGetString(POSITION_SYMBOL) != _Symbol ||
+         (ulong)PositionGetInteger(POSITION_MAGIC) != HTMagicNumber) continue;
+      datetime positionTime = (datetime)PositionGetInteger(POSITION_TIME);
+      if(earliestPositionTime == 0 || positionTime < earliestPositionTime)
+         earliestPositionTime = positionTime;
+      if(positionTime > latestPositionTime)
+         latestPositionTime = positionTime;
+   }
+   if(earliestPositionTime == 0) return;
+
+   entryCycleStartTime = earliestPositionTime;
+   if(HTEntryIntervalMinutes > 0)
+   {
+      int intervalShift = iBarShift(_Symbol, EntryIntervalTimeframe(), latestPositionTime, false);
+      if(intervalShift >= 0)
+         lastEntryBarTime = iTime(_Symbol, EntryIntervalTimeframe(), intervalShift);
+   }
+}
+
+bool MarketEntryExecuted(const bool requestAccepted)
+{
+   uint retcode = trade.ResultRetcode();
+   return requestAccepted &&
+      (retcode == TRADE_RETCODE_DONE || retcode == TRADE_RETCODE_DONE_PARTIAL) &&
+      trade.ResultDeal() > 0;
+}
+
 bool EntryIntervalAllows()
 {
    if(HTEntryIntervalMinutes <= 0) return true;
@@ -385,8 +446,13 @@ void MarkEntryOpened()
 
 bool EntryWindowExpired()
 {
-   return HTEntryTimeoutMinutes > 0 && entryCycleStartTime > 0 &&
-      TimeCurrent() >= entryCycleStartTime + (datetime)(HTEntryTimeoutMinutes * 60);
+   if(HTEntryTimeoutMinutes <= 0 || entryCycleStartTime <= 0) return false;
+   ENUM_TIMEFRAMES timeframe = EntryTimeoutTimeframe();
+   int entryShift = iBarShift(_Symbol, timeframe, entryCycleStartTime, false);
+   if(entryShift < 0) return false;
+   datetime candleStart = iTime(_Symbol, timeframe, entryShift);
+   if(candleStart <= 0) return false;
+   return TimeCurrent() >= candleStart + (datetime)(HTEntryTimeoutMinutes * 60);
 }
 
 void CheckBasketTargets()
@@ -454,7 +520,8 @@ void CheckVirtualInitialTrigger()
 
    if(ask >= virtualBuyTriggerPrice)
    {
-      if(EntryIntervalAllows() && trade.Buy(HTStartLot, _Symbol, ask, 0, 0, HTTradeComment))
+      bool sent = EntryIntervalAllows() && trade.Buy(HTStartLot, _Symbol, ask, 0, 0, HTTradeComment);
+      if(MarketEntryExecuted(sent))
       {
          MarkEntryOpened();
          virtualBuyTriggerPrice  = 0.0;
@@ -463,7 +530,8 @@ void CheckVirtualInitialTrigger()
    }
    else if(bid <= virtualSellTriggerPrice)
    {
-      if(EntryIntervalAllows() && trade.Sell(HTStartLot, _Symbol, bid, 0, 0, HTTradeComment))
+      bool sent = EntryIntervalAllows() && trade.Sell(HTStartLot, _Symbol, bid, 0, 0, HTTradeComment);
+      if(MarketEntryExecuted(sent))
       {
          MarkEntryOpened();
          virtualBuyTriggerPrice  = 0.0;
@@ -543,7 +611,8 @@ void ManageVirtualHedging()
       virtualHedgingTriggerPrice = NormalizeDouble(lowestBuyPrice - HTHedgingDistance * point, _Digits);
       if(bid <= virtualHedgingTriggerPrice)
       {
-         if(trade.Sell(nextLot, _Symbol, bid, 0, 0, HTTradeComment))
+         bool sent = trade.Sell(nextLot, _Symbol, bid, 0, 0, HTTradeComment);
+         if(MarketEntryExecuted(sent))
          {
             MarkEntryOpened();
             virtualHedgingTriggerPrice = 0.0;
@@ -555,7 +624,8 @@ void ManageVirtualHedging()
       virtualHedgingTriggerPrice = NormalizeDouble(highestSellPrice + HTHedgingDistance * point, _Digits);
       if(ask >= virtualHedgingTriggerPrice)
       {
-         if(trade.Buy(nextLot, _Symbol, ask, 0, 0, HTTradeComment))
+         bool sent = trade.Buy(nextLot, _Symbol, ask, 0, 0, HTTradeComment);
+         if(MarketEntryExecuted(sent))
          {
             MarkEntryOpened();
             virtualHedgingTriggerPrice = 0.0;
@@ -566,12 +636,14 @@ void ManageVirtualHedging()
    {
       if(bid < lowestBuyPrice - HTHedgingDistance * point)
       {
-         if(trade.Sell(nextLot, _Symbol, bid, 0, 0, HTTradeComment))
+         bool sent = trade.Sell(nextLot, _Symbol, bid, 0, 0, HTTradeComment);
+         if(MarketEntryExecuted(sent))
             MarkEntryOpened();
       }
       else if(ask > highestSellPrice + HTHedgingDistance * point)
       {
-         if(trade.Buy(nextLot, _Symbol, ask, 0, 0, HTTradeComment))
+         bool sent = trade.Buy(nextLot, _Symbol, ask, 0, 0, HTTradeComment);
+         if(MarketEntryExecuted(sent))
             MarkEntryOpened();
       }
    }

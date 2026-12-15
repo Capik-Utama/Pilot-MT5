@@ -164,4 +164,29 @@ describe("MT5 EA configuration contracts", () => {
       EA_CONFIG_CONTRACTS.hedgingtrap.fields.map(([key]) => key)
     ).toContain("HedgingDistance");
   });
+
+  it("exposes all requested HedgingTrap entry and candle-timeout choices", () => {
+    const fields = EA_CONFIG_CONTRACTS.hedgingtrap.fields;
+    const intervals = fields.find(([key]) => key === "EntryIntervalMinutes");
+    const timeouts = fields.find(([key]) => key === "EntryTimeoutMinutes");
+    const expected = [
+      [0, "Selalu"], [1, "M1"], [2, "M2"], [3, "M3"], [5, "M5"],
+      [10, "M10"], [15, "M15"], [30, "M30"], [60, "H1"], [120, "H2"],
+      [240, "H4"], [360, "H6"], [480, "H8"], [720, "H12"], [1440, "D1"],
+    ];
+    expect(intervals).toEqual(["EntryIntervalMinutes", "Entry tiap", "select", expected]);
+    expect(timeouts).toEqual(["EntryTimeoutMinutes", "Batas waktu entry", "select", [
+      [0, "Tanpa batas"], ...expected.slice(1),
+    ]]);
+    expect(panelConfig("hedgingtrap")).toMatchObject({
+      EntryIntervalMinutes: 0,
+      EntryTimeoutMinutes: 0,
+    });
+    expect(validateEaConfig("hedgingtrap", {
+      ...panelConfig("hedgingtrap"), EntryIntervalMinutes: 4,
+    }, true)).toBe(false);
+    expect(validateEaConfig("hedgingtrap", {
+      ...panelConfig("hedgingtrap"), EntryTimeoutMinutes: 4,
+    }, true)).toBe(false);
+  });
 });
