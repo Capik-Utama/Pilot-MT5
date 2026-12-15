@@ -48,19 +48,19 @@ input group "=== Distance & Lot Settings ==="
 input int      InpInitialPendingDistance = 250;              // Jarak Trigger Awal Virtual (poin)
 input double   InpStartLot               = 0.01;            // Lot Awal
 input double   InpLotMultiplier          = 3;             // Kelipatan lot Hedging
-input int      InpHedgingDistance        = 5000;             // Jarak Hedging Virtual (poin)
+input int      InpHedgingDistance        = 5000;             // Jarak hedging antar-level (point; 0 = disabled)
 
 input group "=== Pengaturan Entry HedgingTrap ==="
-input ENUM_HT_ENTRY_INTERVAL InpEntryIntervalMinutes = ENTRY_ALWAYS; // Entry tiap candle
+input ENUM_HT_ENTRY_INTERVAL InpEntryIntervalMinutes = ENTRY_ALWAYS; // Jeda candle antar-siklus awal; hedging aktif tidak ditunda
 input ENUM_HT_ENTRY_TIMEOUT  InpEntryTimeoutMinutes  = TIMEOUT_NO_LIMIT; // 0 = Tanpa batas
 
 input group "=== Trailing Settings ==="
-input int      InpTrailingAwal           = 1250;             // Jarak aktivasi dari BEP (point)
-input int      InpTrailingAwalLock       = 250;              // Jarak lock (point); 0 = TP pada jarak Trailing Awal
+input int      InpTrailingAwal           = 1250;             // Jarak aktivasi dari BEP (point, bukan nilai USD)
+input int      InpTrailingAwalLock       = 250;              // Jarak trailing dari harga berjalan (point); 0 = TP pada jarak aktivasi
 
 input group "=== Risk & Target Settings (USD/USC) ==="
 input double   InpBasketSL_USD           = 10000;          // Basket SL (USD/USC, 0 = Disabled)
-input double   InpTargetProfitUSD        = 0;          // Target Profit Basket (USD/USC, 0 = Disabled)
+input double   InpTargetProfitUSD        = 0;          // Target profit harian realized + floating (USD/USC; 0 = Disabled)
 
 input group "=== AUTO Safety ==="
 
@@ -620,14 +620,13 @@ void ManageVirtualHedging()
    if(!PilotTradingHoursAllow(tradingHoursReason)) return;
    string minimumReason = "";
    if(!PilotAutoBalanceAllows(minimumReason)) return;
-   // Timeout tidak boleh menghentikan penambahan hedge pada basket yang sudah aktif.
-   if(!EntryIntervalAllows()) return;
 
    double point = SymbolInfoDouble(_Symbol, SYMBOL_POINT);
    double ask   = SymbolInfoDouble(_Symbol, SYMBOL_ASK);
    double bid   = SymbolInfoDouble(_Symbol, SYMBOL_BID);
-   
-   if(ask <= 0 || bid <= 0) return;
+
+   // Jarak hedge adalah point harga; eksekusi tidak ditunda sampai candle entry berikutnya.
+   if(point <= 0.0 || ask <= 0.0 || bid <= 0.0 || HTHedgingDistance <= 0) return;
 
    double highestBuyPrice  = 0.0;
    double lowestBuyPrice   = 999999.0;
@@ -679,7 +678,12 @@ void ManageVirtualHedging()
 
    if(totalBuyVol > totalSellVol)
    {
-      virtualHedgingTriggerPrice = NormalizeDouble(lowestBuyPrice - HTHedgingDistance * point, _Digits);
+      // Setelah hedge SELL terbuka, level berikutnya bergerak turun dari harga SELL
+      // terendah agar trigger lama tidak menembak ulang pada setiap candle.
+      double hedgeAnchorPrice = lowestBuyPrice;
+      if(sellCount > 0 && lowestSellPrice < hedgeAnchorPrice)
+         hedgeAnchorPrice = lowestSellPrice;
+      virtualHedgingTriggerPrice = NormalizeDouble(hedgeAnchorPrice - HTHedgingDistance * point, _Digits);
       if(bid <= virtualHedgingTriggerPrice)
       {
          bool sent = trade.Sell(nextLot, _Symbol, bid, 0, 0, HTTradeComment);
@@ -692,7 +696,12 @@ void ManageVirtualHedging()
    }
    else if(totalSellVol > totalBuyVol)
    {
-      virtualHedgingTriggerPrice = NormalizeDouble(highestSellPrice + HTHedgingDistance * point, _Digits);
+      // Setelah hedge BUY terbuka, level berikutnya bergerak naik dari harga BUY
+      // tertinggi untuk menjaga jarak antar-level.
+      double hedgeAnchorPrice = highestSellPrice;
+      if(buyCount > 0 && highestBuyPrice > hedgeAnchorPrice)
+         hedgeAnchorPrice = highestBuyPrice;
+      virtualHedgingTriggerPrice = NormalizeDouble(hedgeAnchorPrice + HTHedgingDistance * point, _Digits);
       if(ask >= virtualHedgingTriggerPrice)
       {
          bool sent = trade.Buy(nextLot, _Symbol, ask, 0, 0, HTTradeComment);
@@ -705,13 +714,20 @@ void ManageVirtualHedging()
    }
    else if(buyCount > 0 && sellCount > 0 && totalBuyVol == totalSellVol)
    {
-      if(bid < lowestBuyPrice - HTHedgingDistance * point)
+      double lowestCyclePrice = lowestBuyPrice;
+      if(lowestSellPrice < lowestCyclePrice)
+         lowestCyclePrice = lowestSellPrice;
+      double highestCyclePrice = highestSellPrice;
+      if(highestBuyPrice > highestCyclePrice)
+         highestCyclePrice = highestBuyPrice;
+
+      if(bid <= lowestCyclePrice - HTHedgingDistance * point)
       {
          bool sent = trade.Sell(nextLot, _Symbol, bid, 0, 0, HTTradeComment);
          if(MarketEntryExecuted(sent))
             MarkEntryOpened();
       }
-      else if(ask > highestSellPrice + HTHedgingDistance * point)
+      else if(ask >= highestCyclePrice + HTHedgingDistance * point)
       {
          bool sent = trade.Buy(nextLot, _Symbol, ask, 0, 0, HTTradeComment);
          if(MarketEntryExecuted(sent))
@@ -1376,7 +1392,7 @@ void CreateDashboard()
    CreateUILabel("PendingOrders", "Posisi Aktiv: 0", 235, 230, clrWhite, 10, true);
    CreateUILabel("MaxFloat", "Max DD: 0", 235, 246, clrDeepSkyBlue, 11, true);
    CreateUILabel("Running", "Running: 0", 235, 266, clrLime, 11, true);
-   CreateUILabel("Profit", "Profit: 0", 235, 286, clrLime, 12, true);
+   CreateUILabel("Profit", "Closed Profit: 0", 235, 286, clrLime, 12, true);
    
    // Label Status (Warna Putih)
    CreateUILabel("StatusText", "Status: Running", 235, 306, clrWhite, 11, true);
@@ -2071,7 +2087,7 @@ void RefreshDashboardUI()
    ObjectSetInteger(0, UIPrefix + "Running", OBJPROP_COLOR, (curProfBase >= 0 ? clrLime : clrYellow));
 
    double closedProfBase = GetClosedProfitInBase();
-   ObjectSetString(0, UIPrefix + "Profit", OBJPROP_TEXT, "Profit: " + FormatCurrency(closedProfBase));
+   ObjectSetString(0, UIPrefix + "Profit", OBJPROP_TEXT, "Closed Profit: " + FormatCurrency(closedProfBase));
    ObjectSetInteger(0, UIPrefix + "Profit", OBJPROP_COLOR, (closedProfBase >= 0 ? clrLime : clrRed));
 
    // Logika Teks Status & Selalu Berwarna Putih
