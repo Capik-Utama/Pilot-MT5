@@ -104,6 +104,9 @@ int            HTEntryIntervalMinutes = 0;
 int            HTEntryTimeoutMinutes = 0;
 datetime       entryCycleStartTime = 0;
 datetime       lastEntryBarTime = 0;
+int            lastEntryIntervalMinutes = -1;
+datetime       lastCompletedEntryBarTime = 0;
+string         lastCompletedEntryStateKey = "";
 int            HTTrailingAwal = 1000;
 int            HTTrailingAwalLock = 250;
 int            HTTrailingHedging = 2000;
@@ -192,6 +195,8 @@ ENUM_TIMEFRAMES EntryIntervalTimeframe();
 bool EntryIntervalAllows();
 ENUM_TIMEFRAMES EntryTimeoutTimeframe();
 void RestoreEntryCycleState();
+string EntryCompletionStateKey();
+void MarkEntryCycleCompleted();
 bool MarketEntryExecuted(const bool requestAccepted);
 void MarkEntryOpened();
 bool EntryWindowExpired();
@@ -332,12 +337,17 @@ void OnTick()
 
    if(activeCount > 0)
    {
-      // Setelah batas waktu entry tercapai, jangan tambah posisi baru.
-      // Tutup basket hanya jika profit bersih sudah positif.
+      // Batas waktu hanya mengakhiri siklus setelah basket kembali profit.
+      // Selama basket masih rugi/netral, hedging tetap berjalan lintas candle.
       if(EntryWindowExpired())
       {
          if(GetTotalPositionsProfitInBase() > 0.0)
-            CloseAllAndReset();
+         {
+            if(CloseAllAndReset())
+               MarkEntryCycleCompleted();
+         }
+         else
+            ManageVirtualHedging();
       }
       else
       {
@@ -412,6 +422,11 @@ ENUM_TIMEFRAMES EntryTimeoutTimeframe()
 
 void RestoreEntryCycleState()
 {
+   lastCompletedEntryStateKey = EntryCompletionStateKey();
+   lastCompletedEntryBarTime = GlobalVariableCheck(lastCompletedEntryStateKey)
+      ? (datetime)GlobalVariableGet(lastCompletedEntryStateKey)
+      : 0;
+
    datetime earliestPositionTime = 0;
    datetime latestPositionTime = 0;
    for(int i = PositionsTotal() - 1; i >= 0; i--)
@@ -433,7 +448,10 @@ void RestoreEntryCycleState()
    {
       int intervalShift = iBarShift(_Symbol, EntryIntervalTimeframe(), latestPositionTime, false);
       if(intervalShift >= 0)
+      {
          lastEntryBarTime = iTime(_Symbol, EntryIntervalTimeframe(), intervalShift);
+         lastEntryIntervalMinutes = HTEntryIntervalMinutes;
+      }
    }
 }
 
@@ -448,10 +466,46 @@ bool MarketEntryExecuted(const bool requestAccepted)
 bool EntryIntervalAllows()
 {
    if(HTEntryIntervalMinutes <= 0) return true;
+   if(lastEntryIntervalMinutes != HTEntryIntervalMinutes)
+   {
+      lastEntryBarTime = 0;
+      lastEntryIntervalMinutes = HTEntryIntervalMinutes;
+   }
    ENUM_TIMEFRAMES timeframe = EntryIntervalTimeframe();
    datetime currentBar = iTime(_Symbol, timeframe, 0);
    if(currentBar <= 0) return false;
-   return currentBar != lastEntryBarTime;
+   string completionStateKey = EntryCompletionStateKey();
+   if(completionStateKey != lastCompletedEntryStateKey)
+   {
+      lastCompletedEntryStateKey = completionStateKey;
+      lastCompletedEntryBarTime = GlobalVariableCheck(completionStateKey)
+         ? (datetime)GlobalVariableGet(completionStateKey)
+         : 0;
+   }
+   if(currentBar == lastEntryBarTime) return false;
+   if(GetActivePositionCount() == 0 && currentBar == lastCompletedEntryBarTime)
+      return false;
+   return true;
+}
+
+string EntryCompletionStateKey()
+{
+   ulong symbolHash = 0;
+   for(int i = 0; i < StringLen(_Symbol); i++)
+      symbolHash = (symbolHash * 131 + (ulong)StringGetCharacter(_Symbol, i)) % 1000000007;
+   return "HTEC_" + IntegerToString((long)AccountInfoInteger(ACCOUNT_LOGIN)) +
+      "_" + IntegerToString((long)HTMagicNumber) + "_" + IntegerToString((long)symbolHash) +
+      "_" + IntegerToString(HTEntryIntervalMinutes);
+}
+
+void MarkEntryCycleCompleted()
+{
+   if(HTEntryIntervalMinutes <= 0) return;
+   datetime currentBar = iTime(_Symbol, EntryIntervalTimeframe(), 0);
+   if(currentBar <= 0) return;
+   lastCompletedEntryBarTime = currentBar;
+   lastCompletedEntryStateKey = EntryCompletionStateKey();
+   GlobalVariableSet(lastCompletedEntryStateKey, (double)currentBar);
 }
 
 void MarkEntryOpened()
@@ -459,7 +513,10 @@ void MarkEntryOpened()
    if(entryCycleStartTime == 0)
       entryCycleStartTime = TimeCurrent();
    if(HTEntryIntervalMinutes > 0)
+   {
       lastEntryBarTime = iTime(_Symbol, EntryIntervalTimeframe(), 0);
+      lastEntryIntervalMinutes = HTEntryIntervalMinutes;
+   }
 }
 
 bool EntryWindowExpired()
@@ -568,7 +625,8 @@ void ManageVirtualHedging()
    if(!PilotTradingHoursAllow(tradingHoursReason)) return;
    string minimumReason = "";
    if(!PilotAutoBalanceAllows(minimumReason)) return;
-   if(EntryWindowExpired() || !EntryIntervalAllows()) return;
+   // Timeout tidak boleh menghentikan penambahan hedge pada basket yang sudah aktif.
+   if(!EntryIntervalAllows()) return;
 
    double point = SymbolInfoDouble(_Symbol, SYMBOL_POINT);
    double ask   = SymbolInfoDouble(_Symbol, SYMBOL_ASK);
