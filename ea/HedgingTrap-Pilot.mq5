@@ -127,6 +127,7 @@ bool           isAutoResetD1 = true; // Fungsi Auto Reset D1 tetap aktif di back
 
 // Status Target Hit Indicator & Hari Blokir Entry
 bool           isTargetHitStatus = false;
+bool           basketTargetClosePending = false;
 
 // Virtual Trigger Levels
 double         virtualBuyTriggerPrice     = 0.0;
@@ -247,6 +248,7 @@ int OnInit()
    lastD1ResetCandleTime = currentD1Open;
    maxDrawdownToday = 0.0;
    isTargetHitStatus = false;
+   basketTargetClosePending = false;
 
    CurrentCurrencyMode = (int)InpDisplayCurrency;
    InpUsdToIdr = HTUSDIDRRate;
@@ -318,6 +320,18 @@ void OnTick()
       }
    }
 
+   // Setelah TP basket terpicu, retry close harus berjalan bahkan jika target D1 tercapai.
+   if(basketTargetClosePending)
+   {
+      if(CloseAllAndReset())
+      {
+         basketTargetClosePending = false;
+         MarkEntryCycleCompleted();
+      }
+      RefreshDashboardUI();
+      return;
+   }
+
    // Jika target sudah tercapai pada candle D1 ini, jangan entry lagi.
    if(isTargetHitStatus)
    {
@@ -334,24 +348,44 @@ void OnTick()
 
    if(activeCount > 0)
    {
-      // Batas waktu hanya mengakhiri siklus setelah basket kembali profit.
-      // Selama basket masih rugi/netral, hedging tetap berjalan lintas candle.
-      if(EntryWindowExpired())
+      // TP/SL diperiksa dahulu agar hedging atau trailing tidak mendahului target basket.
+      CheckBasketTargets();
+      if(basketTargetClosePending)
       {
-         if(GetTotalPositionsProfitInBase() > 0.0)
+         RefreshDashboardUI();
+         return;
+      }
+
+      if(GetActivePositionCount() > 0)
+      {
+         // Jika TP aktif, timeout entry tidak boleh menutup basket di bawah nominal TP.
+         if(EntryWindowExpired())
          {
-            if(CloseAllAndReset())
-               MarkEntryCycleCompleted();
+            double basketProfit = GetTotalPositionsProfitInBase();
+            if(HTTargetProfitUSD <= 0.0 && basketProfit > 0.0)
+            {
+               if(CloseAllAndReset())
+                  MarkEntryCycleCompleted();
+            }
+            else if(basketProfit <= 0.0)
+               ManageVirtualHedging();
          }
          else
             ManageVirtualHedging();
+
+         // Periksa lagi setelah hedging mungkin menambah layer, sebelum trailing.
+         if(GetActivePositionCount() > 0)
+         {
+            CheckBasketTargets();
+            if(basketTargetClosePending)
+            {
+               RefreshDashboardUI();
+               return;
+            }
+            if(GetActivePositionCount() > 0)
+               ManageVirtualTrailingLock();
+         }
       }
-      else
-      {
-         ManageVirtualHedging();
-      }
-      ManageVirtualTrailingLock();
-      CheckBasketTargets();
    }
    else
    {
@@ -552,7 +586,18 @@ void CheckBasketTargets()
    // 1. Eksekusi TP hanya berdasarkan basket yang sedang terbuka.
    if(HTTargetProfitUSD > 0 && openProfitBase >= targetLimit)
    {
-      CloseAllAndReset();
+      int layerCount = GetActivePositionCount();
+      PrintFormat("HedgingTrap basket TP terpicu: layers=%d, floating=%s, target=%s %s",
+         layerCount,
+         DoubleToString(openProfitBase, 2),
+         DoubleToString(targetLimit, 2),
+         accCurrency);
+      basketTargetClosePending = true;
+      if(CloseAllAndReset())
+      {
+         basketTargetClosePending = false;
+         MarkEntryCycleCompleted();
+      }
       return;
    }
 
@@ -816,10 +861,22 @@ void ClosePositionBulk(ulong ticket)
 
       // Mengirimkan perintah close asinkron dan mengecek statusnya
       bool async_sent = OrderSendAsync(request, result);
-      
+
       if(!async_sent)
       {
-         Print("Gagal OrderSendAsync Bulk Close. Ticket: ", ticket, " Error: ", GetLastError());
+         int asyncError = GetLastError();
+         Print("Gagal OrderSendAsync Bulk Close. Ticket: ", ticket,
+               " Error: ", asyncError, ". Mencoba OrderSend sinkron.");
+         ZeroMemory(result);
+         ResetLastError();
+         bool sync_sent = OrderSend(request, result);
+         if(!sync_sent ||
+            (result.retcode != TRADE_RETCODE_DONE &&
+             result.retcode != TRADE_RETCODE_DONE_PARTIAL))
+         {
+            PrintFormat("Gagal OrderSend sinkron Bulk Close. Ticket=%I64u retcode=%u error=%d",
+               ticket, result.retcode, GetLastError());
+         }
       }
    }
 }
@@ -1091,9 +1148,11 @@ double GetTotalPositionsProfitInBase()
    for (int i = PositionsTotal() - 1; i >= 0; i--)
    {
       ulong ticket = PositionGetTicket(i);
-      if (ticket > 0 && PositionGetString(POSITION_SYMBOL) == _Symbol && PositionGetInteger(POSITION_MAGIC) == HTMagicNumber)
+      if (ticket == 0 || !PositionSelectByTicket(ticket)) continue;
+      if (PositionGetString(POSITION_SYMBOL) == _Symbol &&
+          (ulong)PositionGetInteger(POSITION_MAGIC) == HTMagicNumber)
       {
-         rawProfit += PositionGetDouble(POSITION_PROFIT) + PositionGetDouble(POSITION_SWAP); 
+         rawProfit += PositionGetDouble(POSITION_PROFIT) + PositionGetDouble(POSITION_SWAP);
       }
    }
    return rawProfit;
