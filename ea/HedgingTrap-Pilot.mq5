@@ -628,62 +628,43 @@ void ManageVirtualHedging()
    // Jarak hedge adalah point harga; eksekusi tidak ditunda sampai candle entry berikutnya.
    if(point <= 0.0 || ask <= 0.0 || bid <= 0.0 || HTHedgingDistance <= 0) return;
 
-   double highestBuyPrice  = 0.0;
-   double lowestBuyPrice   = 999999.0;
-   double highestSellPrice = 0.0;
-   double lowestSellPrice  = 999999.0;
-   
-   double totalBuyVol      = 0.0;
-   double totalSellVol     = 0.0;
-   int buyCount            = 0;
-   int sellCount           = 0;
-   
-   double lastActiveLot    = HTStartLot;
-   datetime latestTime     = 0;
+   double lastActiveLot = HTStartLot;
+   double lastActivePrice = 0.0;
+   ENUM_POSITION_TYPE lastActiveType = POSITION_TYPE_BUY;
+   long latestPositionTimeMsc = 0;
+   ulong latestPositionTicket = 0;
 
    for(int i = PositionsTotal() - 1; i >= 0; i--)
    {
       ulong ticket = PositionGetTicket(i);
       if(ticket > 0 && PositionGetString(POSITION_SYMBOL) == _Symbol && PositionGetInteger(POSITION_MAGIC) == HTMagicNumber)
       {
-         double openPrice = PositionGetDouble(POSITION_PRICE_OPEN);
-         double vol       = PositionGetDouble(POSITION_VOLUME);
-         ENUM_POSITION_TYPE pType = (ENUM_POSITION_TYPE)PositionGetInteger(POSITION_TYPE);
-         datetime posTime = (datetime)PositionGetInteger(POSITION_TIME);
-         
-         if(posTime >= latestTime)
+         long positionTimeMsc = PositionGetInteger(POSITION_TIME_MSC);
+         if(positionTimeMsc > latestPositionTimeMsc ||
+            (positionTimeMsc == latestPositionTimeMsc && ticket > latestPositionTicket))
          {
-            latestTime = posTime;
-            lastActiveLot = vol;
-         }
-         
-         if(pType == POSITION_TYPE_BUY)
-         {
-            buyCount++;
-            totalBuyVol += vol;
-            if(openPrice > highestBuyPrice) highestBuyPrice = openPrice;
-            if(openPrice < lowestBuyPrice) lowestBuyPrice = openPrice;
-         }
-         else if(pType == POSITION_TYPE_SELL)
-         {
-            sellCount++;
-            totalSellVol += vol;
-            if(openPrice > highestSellPrice) highestSellPrice = openPrice;
-            if(openPrice < lowestSellPrice) lowestSellPrice = openPrice;
+            latestPositionTimeMsc = positionTimeMsc;
+            latestPositionTicket = ticket;
+            lastActiveLot = PositionGetDouble(POSITION_VOLUME);
+            lastActivePrice = PositionGetDouble(POSITION_PRICE_OPEN);
+            lastActiveType = (ENUM_POSITION_TYPE)PositionGetInteger(POSITION_TYPE);
          }
       }
    }
 
-   double nextLot = NormalizeDouble(lastActiveLot * HTLotMultiplier, 2);
-
-   if(totalBuyVol > totalSellVol)
+   if(latestPositionTicket == 0 || lastActivePrice <= 0.0)
    {
-      // Setelah hedge SELL terbuka, level berikutnya bergerak turun dari harga SELL
-      // terendah agar trigger lama tidak menembak ulang pada setiap candle.
-      double hedgeAnchorPrice = lowestBuyPrice;
-      if(sellCount > 0 && lowestSellPrice < hedgeAnchorPrice)
-         hedgeAnchorPrice = lowestSellPrice;
-      virtualHedgingTriggerPrice = NormalizeDouble(hedgeAnchorPrice - HTHedgingDistance * point, _Digits);
+      virtualHedgingTriggerPrice = 0.0;
+      return;
+   }
+
+   double nextLot = NormalizeDouble(lastActiveLot * HTLotMultiplier, 2);
+   double hedgeDistancePrice = HTHedgingDistance * point;
+
+   // Setiap level dihitung dari fill terbaru dan membuka arah berlawanan.
+   if(lastActiveType == POSITION_TYPE_BUY)
+   {
+      virtualHedgingTriggerPrice = NormalizeDouble(lastActivePrice - hedgeDistancePrice, _Digits);
       if(bid <= virtualHedgingTriggerPrice)
       {
          bool sent = trade.Sell(nextLot, _Symbol, bid, 0, 0, HTTradeComment);
@@ -694,14 +675,9 @@ void ManageVirtualHedging()
          }
       }
    }
-   else if(totalSellVol > totalBuyVol)
+   else if(lastActiveType == POSITION_TYPE_SELL)
    {
-      // Setelah hedge BUY terbuka, level berikutnya bergerak naik dari harga BUY
-      // tertinggi untuk menjaga jarak antar-level.
-      double hedgeAnchorPrice = highestSellPrice;
-      if(buyCount > 0 && highestBuyPrice > hedgeAnchorPrice)
-         hedgeAnchorPrice = highestBuyPrice;
-      virtualHedgingTriggerPrice = NormalizeDouble(hedgeAnchorPrice + HTHedgingDistance * point, _Digits);
+      virtualHedgingTriggerPrice = NormalizeDouble(lastActivePrice + hedgeDistancePrice, _Digits);
       if(ask >= virtualHedgingTriggerPrice)
       {
          bool sent = trade.Buy(nextLot, _Symbol, ask, 0, 0, HTTradeComment);
@@ -710,28 +686,6 @@ void ManageVirtualHedging()
             MarkEntryOpened();
             virtualHedgingTriggerPrice = 0.0;
          }
-      }
-   }
-   else if(buyCount > 0 && sellCount > 0 && totalBuyVol == totalSellVol)
-   {
-      double lowestCyclePrice = lowestBuyPrice;
-      if(lowestSellPrice < lowestCyclePrice)
-         lowestCyclePrice = lowestSellPrice;
-      double highestCyclePrice = highestSellPrice;
-      if(highestBuyPrice > highestCyclePrice)
-         highestCyclePrice = highestBuyPrice;
-
-      if(bid <= lowestCyclePrice - HTHedgingDistance * point)
-      {
-         bool sent = trade.Sell(nextLot, _Symbol, bid, 0, 0, HTTradeComment);
-         if(MarketEntryExecuted(sent))
-            MarkEntryOpened();
-      }
-      else if(ask >= highestCyclePrice + HTHedgingDistance * point)
-      {
-         bool sent = trade.Buy(nextLot, _Symbol, ask, 0, 0, HTTradeComment);
-         if(MarketEntryExecuted(sent))
-            MarkEntryOpened();
       }
    }
 }
