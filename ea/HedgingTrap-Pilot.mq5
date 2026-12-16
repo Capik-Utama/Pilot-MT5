@@ -86,6 +86,7 @@ bool           PilotAutoSafetyBlocked = false;
 const int      PILOT_AUTO_SAFETY_FAILURE_THRESHOLD = 3;
 bool           PilotRemoteActive = false;
 bool           PilotModeSynced = false;
+string         PilotInputConfigSnapshot = "";
 bool           PilotInputIntervalsPending = false;
 int            PilotTelemetryIntervalMs = 1000;
 int            PilotPollingIntervalMs = 1000;
@@ -254,6 +255,9 @@ int OnInit()
    InpUsdToIdr = HTUSDIDRRate;
 
    PilotRemoteActive = EnablePilotRemote && EAConnectionToken != "" && !MQLInfoInteger(MQL_TESTER);
+   // Capture the MT5 inputs before restoring persisted Pilot config so changed
+   // inputs can take precedence and be reflected in the next telemetry update.
+   PilotInputConfigSnapshot = PilotConfigJson();
    PilotRestoreConfigState();
    trade.SetExpertMagicNumber(HTMagicNumber);
    RestoreEntryCycleState();
@@ -1699,7 +1703,11 @@ void PilotSaveConfigState()
    if(!PilotRemoteActive || MQLInfoInteger(MQL_TESTER)) return;
    int handle = FileOpen(PilotConfigStateFile(), FILE_WRITE | FILE_TXT | FILE_ANSI | FILE_COMMON);
    if(handle == INVALID_HANDLE) return;
-   FileWriteString(handle, PilotConfigJson()); FileFlush(handle); FileClose(handle);
+   string state = PilotConfigJson();
+   if(PilotInputConfigSnapshot != "" && StringLen(state) > 1)
+      state = StringSubstr(state, 0, StringLen(state) - 1) +
+         ",\"PilotInputSnapshot\":" + PilotInputConfigSnapshot + "}";
+   FileWriteString(handle, state); FileFlush(handle); FileClose(handle);
 }
 void PilotRestoreConfigState()
 {
@@ -1707,7 +1715,17 @@ void PilotRestoreConfigState()
    int handle = FileOpen(PilotConfigStateFile(), FILE_READ | FILE_TXT | FILE_ANSI | FILE_COMMON);
    if(handle == INVALID_HANDLE) return;
    string state = FileReadString(handle); FileClose(handle);
-   if(state != "") PilotApplyConfig(state);
+   if(state == "") return;
+   string savedInputSnapshot = PilotJsonObject(state, "PilotInputSnapshot");
+   if(savedInputSnapshot == "" || savedInputSnapshot != PilotInputConfigSnapshot)
+   {
+      // The terminal inputs changed (or this is an older state file). Keep the
+      // current EA inputs and persist them instead of silently restoring stale values.
+      PilotSaveConfigState();
+      Print("MT5 Pilot: input EA HedgingTrap berubah; memakai nilai input terbaru untuk sinkronisasi telemetry.");
+      return;
+   }
+   PilotApplyConfig(state);
 }
 bool PilotApplyConfig(const string json)
 {
