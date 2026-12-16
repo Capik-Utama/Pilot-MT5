@@ -46,9 +46,9 @@ input ulong    InpMagicNumber              = 888123;        // Magic Number
 
 input group "=== Distance & Lot Settings ==="
 input int      InpInitialPendingDistance = 250;              // Jarak Trigger Awal Virtual (poin)
-input double   InpStartLot               = 0.03;            // Lot Awal
+input double   InpStartLot               = 0.01;            // Lot Awal
 input double   InpLotMultiplier          = 5;             // Kelipatan lot Hedging
-input int      InpHedgingDistance        = 1000;             // Jarak hedging antar-level (point; 0 = disabled)
+input int      InpHedgingDistance        = 2500;             // Jarak hedging antar-level (point; 0 = disabled)
 
 input group "=== Pengaturan Entry HedgingTrap ==="
 input ENUM_HT_ENTRY_INTERVAL InpEntryIntervalMinutes = ENTRY_ALWAYS; // Jeda candle antar-siklus awal; hedging aktif tidak ditunda
@@ -59,7 +59,7 @@ input double   InpTrailingAwal           = 3;             // Aktivasi saat float
 input double   InpTrailingAwalLock       = 0.5;              // Jarak lock dari puncak floating profit (mata uang akun); 0 = TP pada aktivasi
 
 input group "=== Risk & Target Settings (USD/USC) ==="
-input double   InpBasketSL_USD           = 5000;          // Basket SL (USD/USC, 0 = Disabled)
+input double   InpBasketSL_USD           = 10000;          // Basket SL (USD/USC, 0 = Disabled)
 input double   InpTargetProfitUSD        = 0;          // Target profit basket aktif (USD/USC; 0 = Disabled)
 
 input group "=== AUTO Safety ==="
