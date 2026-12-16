@@ -55,8 +55,8 @@ input ENUM_HT_ENTRY_INTERVAL InpEntryIntervalMinutes = ENTRY_ALWAYS; // Jeda can
 input ENUM_HT_ENTRY_TIMEOUT  InpEntryTimeoutMinutes  = TIMEOUT_NO_LIMIT; // 0 = Tanpa batas
 
 input group "=== Trailing Settings ==="
-input double   InpTrailingAwal           = 1250;             // Aktivasi saat floating profit basket mencapai nominal mata uang akun
-input double   InpTrailingAwalLock       = 250;              // Jarak lock dari puncak floating profit (mata uang akun); 0 = TP pada aktivasi
+input double   InpTrailingAwal           = 3;             // Aktivasi saat floating profit basket mencapai nominal mata uang akun
+input double   InpTrailingAwalLock       = 0.5;              // Jarak lock dari puncak floating profit (mata uang akun); 0 = TP pada aktivasi
 
 input group "=== Risk & Target Settings (USD/USC) ==="
 input double   InpBasketSL_USD           = 10000;          // Basket SL (USD/USC, 0 = Disabled)
@@ -358,11 +358,11 @@ void OnTick()
 
       if(GetActivePositionCount() > 0)
       {
-         // Jika TP aktif, timeout entry tidak boleh menutup basket di bawah nominal TP.
+         // Jika TP atau Trailing aktif, timeout entry tidak boleh menutup basket sebelum target/trailing tercapai.
          if(EntryWindowExpired())
          {
             double basketProfit = GetTotalPositionsProfitInBase();
-            if(HTTargetProfitUSD <= 0.0 && basketProfit > 0.0)
+            if(HTTargetProfitUSD <= 0.0 && HTTrailingAwal <= 0.0 && basketProfit > 0.0)
             {
                if(CloseAllAndReset())
                   MarkEntryCycleCompleted();
@@ -745,11 +745,30 @@ void ManageVirtualTrailingLock()
       return;
    }
 
-   // Ambil P/L floating mentah dalam mata uang akun tanpa konversi USD/USC.
-   // Nilai 5 berarti 5 unit mata uang akun.
+   if(HTTrailingAwal <= 0.0)
+   {
+      virtualTrailingPeakProfit = 0.0;
+      virtualTrailingActive = false;
+      return;
+   }
+
    double basketProfit = GetTotalPositionsProfitInBase();
+   string accCurrency = AccountInfoString(ACCOUNT_CURRENCY);
+   bool isCent = IsCentAccount();
+
    double triggerAmount = MathMax(HTTrailingAwal, 0.0);
    double lockAmount = MathMax(HTTrailingAwalLock, 0.0);
+
+   if(isCent && StringFind(accCurrency, "USD") >= 0)
+   {
+      triggerAmount *= 100.0;
+      lockAmount    *= 100.0;
+   }
+   else if(!isCent && (StringFind(accCurrency, "USC") >= 0 || StringFind(accCurrency, "Cent") >= 0))
+   {
+      triggerAmount /= 100.0;
+      lockAmount    /= 100.0;
+   }
 
    if(!virtualTrailingActive && basketProfit >= triggerAmount)
    {
