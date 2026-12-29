@@ -87,6 +87,7 @@ bool           PilotRemoteActive = false;
 bool           PilotModeSynced = false;
 string         PilotConnectionToken = "";
 string         PilotInputConfigSnapshot = "";
+bool           PilotLocalInputsPending = false;
 bool           PilotInputIntervalsPending = false;
 int            PilotTelemetryIntervalMs = 1000;
 int            PilotPollingIntervalMs = 1000;
@@ -262,6 +263,7 @@ int OnInit()
    // Capture the MT5 inputs before restoring persisted Pilot config so changed
    // inputs can take precedence and be reflected in the next telemetry update.
    PilotInputConfigSnapshot = PilotConfigJson();
+   PilotLocalInputsPending = false;
    PilotRestoreConfigState();
    trade.SetExpertMagicNumber(HTMagicNumber);
    RestoreEntryCycleState();
@@ -1392,6 +1394,18 @@ void PilotRememberIntervals()
 void PilotOnTimer()
 {
    if(!PilotRemoteActive || MQLInfoInteger(MQL_TESTER)) return;
+   // Send changed MT5 inputs before polling commands so an older queued Pilot
+   // config cannot overwrite the user's newly edited EA parameters.
+   if(PilotLocalInputsPending)
+   {
+      uint pendingNow = GetTickCount();
+      if(pendingNow - LastPilotTelemetryAt >= (uint)PilotTelemetryIntervalMs)
+      {
+         LastPilotTelemetryAt = pendingNow;
+         PilotSendTelemetry();
+      }
+      return;
+   }
    uint now = GetTickCount();
    bool pollAttempted = false;
    if(!PilotModeSynced && now - LastPilotPollAt >= (uint)PilotPollingIntervalMs) {
@@ -1732,14 +1746,23 @@ void PilotRestoreConfigState()
 {
    if(!PilotRemoteActive || MQLInfoInteger(MQL_TESTER)) return;
    int handle = FileOpen(PilotConfigStateFile(), FILE_READ | FILE_TXT | FILE_ANSI | FILE_COMMON);
-   if(handle == INVALID_HANDLE) return;
+   if(handle == INVALID_HANDLE)
+   {
+      PilotLocalInputsPending = true;
+      return;
+   }
    string state = FileReadString(handle); FileClose(handle);
-   if(state == "") return;
+   if(state == "")
+   {
+      PilotLocalInputsPending = true;
+      return;
+   }
    string savedInputSnapshot = PilotJsonObject(state, "PilotInputSnapshot");
    if(savedInputSnapshot == "" || savedInputSnapshot != PilotInputConfigSnapshot)
    {
       // The terminal inputs changed (or this is an older state file). Keep the
       // current EA inputs and persist them instead of silently restoring stale values.
+      PilotLocalInputsPending = true;
       PilotSaveConfigState();
       Print("MT5 Pilot: input EA HedgingTrap berubah; memakai nilai input terbaru untuk sinkronisasi telemetry.");
       return;
@@ -1948,6 +1971,7 @@ void PilotSendTelemetry()
       ",\"isCentAccount\":" + (IsCentAccount() ? "true" : "false") +
       ",\"displayCurrency\":\"" + displayCurrency + "\",\"displayRate\":" + DoubleToString(rate, 4) +
       ",\"eaMode\":\"" + mode + "\",\"userSelectedMode\":\"" + mode + "\",\"remoteModePending\":" + (!PilotModeSynced ? "true" : "false") + ",\"autoSafetyStatus\":\"" + (PilotAutoSafetyBlocked ? "blocked" : (PilotAutoSafetyFailureCount > 0 ? "warning" : "healthy")) + "\",\"autoSafetyFailureCount\":" + IntegerToString(PilotAutoSafetyFailureCount) + ",\"currency\":\"" + currency + "\",\"latencyMs\":" + IntegerToString(LastPilotLatencyMs) +
+      ",\"inputConfigChanged\":" + (PilotLocalInputsPending ? "true" : "false") +
       ",\"eaConfig\":" + PilotConfigJson() + "}";
    string response = "";
    uint started = GetTickCount();
@@ -1955,6 +1979,11 @@ void PilotSendTelemetry()
    uint elapsed = GetTickCount() - started;
    if(code >= 200 && code < 300) {
       LastPilotLatencyMs = (int)MathMin(elapsed, 60000);
+      if(PilotLocalInputsPending && PilotJsonBool(response, "eaConfigSynced", false))
+      {
+         PilotLocalInputsPending = false;
+         PilotSaveConfigState();
+      }
       PilotApplyServerMode(response);
       RefreshDashboardUI();
    } else if(code >= 400) PrintFormat("MT5 Pilot: telemetry ditolak (HTTP %d): %s", code, StringSubstr(response, 0, 240));

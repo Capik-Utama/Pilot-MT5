@@ -1198,9 +1198,11 @@ export function registerMt5ApiRoutes(app: Express) {
                 expiresAt: new Date(Date.now() + COMMAND_TTL_MS),
               };
             await tx.insert(mt5Commands).values(command);
+            // Keep eaConfig as the last configuration confirmed by EA telemetry.
+            // The requested config remains on the command until EA applies it.
             await tx
               .update(mt5Accounts)
-              .set({ eaConfig: cfg, updatedAt: now })
+              .set({ updatedAt: now })
               .where(eq(mt5Accounts.id, a.id));
             await writeEvent(tx, command, "queued");
             let restore = null;
@@ -1355,6 +1357,8 @@ export function registerMt5ApiRoutes(app: Express) {
             !["auto", "manual"].includes(b.userSelectedMode)) ||
           (b.remoteModePending !== undefined &&
             typeof b.remoteModePending !== "boolean") ||
+          (b.inputConfigChanged !== undefined &&
+            typeof b.inputConfigChanged !== "boolean") ||
           typeof b.currency !== "string" ||
           !/^[A-Z]{3,8}$/.test(b.currency) ||
           typeof b.accountName !== "string" ||
@@ -1370,6 +1374,7 @@ export function registerMt5ApiRoutes(app: Express) {
         let telemetrySafetyStatus: "unknown" | "healthy" | "warning" | "blocked" = "unknown";
         let telemetrySafetyFailureCount = 0;
         let telemetryAutoError: string | null = null;
+        let eaConfigSynced = false;
         await db.transaction(async (tx: any) => {
           const lockedAccounts = await tx
             .select()
@@ -1385,7 +1390,7 @@ export function registerMt5ApiRoutes(app: Express) {
           const telemetryConfigIsValid =
             b.eaConfig !== undefined && validConfig(telemetryPanel, b.eaConfig);
           if (telemetryConfigIsValid) {
-            const pending = await tx
+            const pendingConfigs = await tx
               .select()
               .from(mt5Commands)
               .where(
@@ -1398,37 +1403,46 @@ export function registerMt5ApiRoutes(app: Express) {
                     "accepted",
                   ])
                 )
-              )
-              .limit(1);
-            const c = pending[0];
-            if (!c) sync = true;
-            else if (
-              ["delivered", "accepted"].includes(c.status) &&
-              JSON.stringify(c.payload, Object.keys(c.payload || {}).sort()) ===
-                JSON.stringify(b.eaConfig, Object.keys(b.eaConfig).sort())
-            ) {
-              const now = new Date(),
-                msg = "Configuration verified by EA telemetry.";
-              await tx
-                .update(mt5Commands)
-                .set({
-                  status: "succeeded",
-                  completedAt: now,
-                  resultMessage: msg,
-                })
-                .where(eq(mt5Commands.id, c.id));
-              await writeEvent(tx, c, "succeeded", msg);
+              );
+            if (b.inputConfigChanged === true) {
+              const now = new Date();
+              for (const command of pendingConfigs) {
+                const msg =
+                  "Superseded by updated EA inputs; actual EA configuration is now authoritative.";
+                await tx
+                  .update(mt5Commands)
+                  .set({ status: "failed", completedAt: now, resultMessage: msg })
+                  .where(eq(mt5Commands.id, command.id));
+                await writeEvent(tx, command, "failed", msg);
+              }
               sync = true;
+            } else {
+              const command = pendingConfigs[0];
+              if (!command) sync = true;
+              else if (
+                ["delivered", "accepted"].includes(command.status) &&
+                JSON.stringify(
+                  command.payload,
+                  Object.keys(command.payload || {}).sort()
+                ) ===
+                  JSON.stringify(b.eaConfig, Object.keys(b.eaConfig).sort())
+              ) {
+                const now = new Date(),
+                  msg = "Configuration verified by EA telemetry.";
+                await tx
+                  .update(mt5Commands)
+                  .set({
+                    status: "succeeded",
+                    completedAt: now,
+                    resultMessage: msg,
+                  })
+                  .where(eq(mt5Commands.id, command.id));
+                await writeEvent(tx, command, "succeeded", msg);
+                sync = true;
+              }
             }
           }
-          const effectivePanel =
-            normalizePanel(b.eaPanel) ??
-            normalizePanel(currentAccount.eaPanel) ??
-            "trend-by-capik";
-          const effectiveConfig =
-            sync && telemetryConfigIsValid
-              ? { ...(currentAccount.eaConfig ?? {}), ...b.eaConfig }
-              : currentAccount.eaConfig;
+          eaConfigSynced = sync && telemetryConfigIsValid;
           const balanceCheck = checkAutoAccountHealth(
             b.balance,
             b.equity,
@@ -1518,6 +1532,7 @@ export function registerMt5ApiRoutes(app: Express) {
           autoSafetyFailureCount: telemetrySafetyFailureCount,
           autoSafetyFailureThreshold: AUTO_SAFETY_FAILURE_THRESHOLD,
           autoBlocked: telemetryAutoError !== null,
+          eaConfigSynced,
           ...(telemetryAutoError ? { error: telemetryAutoError } : {}),
         });
       }
