@@ -152,44 +152,42 @@ describe("MT5 EA configuration contracts", () => {
     ).toBe(false);
   });
 
-  it("uses decimal USD/USC trailing values and accepts hidden legacy aliases", () => {
+  it("uses integer BEP-point trailing values and ignores legacy money config", () => {
     const config = panelConfig("hedgingtrap");
-    expect(config).toMatchObject({ TrailingAwal: 1250, TrailingAwalLock: 250 });
+    expect(config).toMatchObject({ TrailingStartPoints: 1250, TrailingLockPoints: 250 });
+    expect(config).not.toHaveProperty("TargetProfitUSD");
     const fields = EA_CONFIG_CONTRACTS.hedgingtrap.fields;
     expect(fields).toEqual(
       expect.arrayContaining([
-        ["TrailingAwal", "Trailing awal (USD/USC)", "number"],
+        ["TrailingStartPoints", "TP / aktivasi trailing dari BEP (point)", "number"],
         [
-          "TrailingAwalLock",
-          "Trailing awal lock dari puncak profit (USD/USC; 0 = TP)",
+          "TrailingLockPoints",
+          "Jarak lock dari puncak trailing (point; 0 = TP)",
           "number",
         ],
       ])
     );
-    expect(fields.map(([key]) => key)).not.toContain("TrailingHedging");
-    expect(fields.map(([key]) => key)).not.toContain("TrailingHedgingLock");
+    expect(fields.map(([key]) => key)).not.toContain("TargetProfitUSD");
 
-    const decimalConfig = {
-      ...config,
-      TrailingAwal: 5.5,
-      TrailingAwalLock: 1.25,
+    const staleMoneyConfig = {
       TrailingHedging: 5.5,
       TrailingHedgingLock: 1.25,
+      TrailingAwal: 5.5,
+      TrailingAwalLock: 1.25,
+      TargetProfitUSD: 900,
     };
-    expect(validateEaConfig("hedgingtrap", decimalConfig, true)).toBe(true);
+    expect(panelConfig("hedgingtrap", staleMoneyConfig)).toMatchObject({
+      TrailingStartPoints: 1250,
+      TrailingLockPoints: 250,
+    });
+    expect(validateEaConfig("hedgingtrap", staleMoneyConfig, true)).toBe(false);
     expect(
       validateEaConfig(
         "hedgingtrap",
-        { ...decimalConfig, TrailingHedging: -0.01 },
+        { ...config, TrailingLockPoints: 250.5 },
         true
       )
     ).toBe(false);
-    expect(
-      panelConfig("hedgingtrap", {
-        TrailingHedging: 7.5,
-        TrailingHedgingLock: 2.25,
-      })
-    ).toMatchObject({ TrailingAwal: 7.5, TrailingAwalLock: 2.25 });
   });
 
   it("exposes strategy fields for all active EA panels", () => {

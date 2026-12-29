@@ -48,7 +48,7 @@ File `supabase/migrations/20261123150000_pilot_mt5_postgres_fresh.sql` adalah re
 
 ## Satuan trailing HedgingTrap
 
-`TrailingAwal` dan `TrailingAwalLock` memakai nominal mentah mata uang akun, bukan point dan bukan hasil konversi: nilai `5` berarti `5 USD` pada akun USD atau `5 USC` pada akun USC. Trailing aktif ketika floating profit seluruh basket mencapai `TrailingAwal`; setelah aktif, EA mengikuti puncak floating profit basket dan menutup basket saat profit turun sejauh `TrailingAwalLock` dari puncak tersebut. Jika `TrailingAwalLock = 0`, basket ditutup saat ambang `TrailingAwal` tercapai. Perhitungan membaca profit dan swap posisi dalam mata uang akun; garis trailing berbasis harga tidak digambar pada chart.
+`TrailingStartPoints` adalah satu ambang gabungan TP/aktivasi trailing dalam point dari BEP basket (default `1250`), dan `TrailingLockPoints` adalah jarak retrace dari puncak basket (default `250`). Pergerakan dihitung per posisi dengan harga keluar yang berlaku—Bid untuk BUY dan Ask untuk SELL—lalu dibobot berdasarkan volume semua layer pada simbol dan magic EA yang sama. Saat lock `0`, basket ditutup tepat ketika ambang point tercapai; jika lock lebih besar dari `0`, basket ditutup setelah retrace dari puncak mencapai jarak lock. TP uang terpisah tidak digunakan. Basket SL tetap memakai nominal mata uang akun melalui `BasketSL_USD`.
 
 ## Satuan BreakTrend-Pilot
 

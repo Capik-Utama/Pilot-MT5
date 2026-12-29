@@ -120,10 +120,9 @@ export const EA_CONFIG_CONTRACTS: Record<EaPanel, ConfigContract> = {
       HedgingDistance: 2500,
       EntryIntervalMinutes: 0,
       EntryTimeoutMinutes: 0,
-      TrailingAwal: 1250,
-      TrailingAwalLock: 250,
+      TrailingStartPoints: 1250,
+      TrailingLockPoints: 250,
       BasketSL_USD: 10000,
-      TargetProfitUSD: 0,
       DisplayCurrency: 2,
       USDIDRRate: 18000,
       JamTrading: true,
@@ -139,13 +138,12 @@ export const EA_CONFIG_CONTRACTS: Record<EaPanel, ConfigContract> = {
       numberField("StartLot", "Lot awal"),
       numberField("LotMultiplier", "Pengganda lot hedging"),
       numberField("HedgingDistance", "Jarak hedging (poin)"),
-      numberField("TrailingAwal", "Trailing awal (USD/USC)"),
+      numberField("TrailingStartPoints", "TP / aktivasi trailing dari BEP (point)"),
       numberField(
-        "TrailingAwalLock",
-        "Trailing awal lock dari puncak profit (USD/USC; 0 = TP)"
+        "TrailingLockPoints",
+        "Jarak lock dari puncak trailing (point; 0 = TP)"
       ),
       numberField("BasketSL_USD", "Basket SL (USD/USC)"),
-      numberField("TargetProfitUSD", "Target profit basket (USD/USC)"),
       selectField("DisplayCurrency", "Mata uang tampilan", currencyOptions),
       numberField("USDIDRRate", "Kurs USD / IDR"),
       toggleField("JamTrading", "Jam trading"),
@@ -160,10 +158,9 @@ export const EA_CONFIG_CONTRACTS: Record<EaPanel, ConfigContract> = {
       HedgingDistance: [0, 1000000],
       EntryIntervalMinutes: [0, 1440],
       EntryTimeoutMinutes: [0, 1440],
-      TrailingAwal: [0, 1e12],
-      TrailingAwalLock: [0, 1e12],
+      TrailingStartPoints: [0, 1000000],
+      TrailingLockPoints: [0, 1000000],
       BasketSL_USD: [0, 1e12],
-      TargetProfitUSD: [0, 1e12],
       DisplayCurrency: [0, 2],
       USDIDRRate: [0.0001, 1e9],
     },
@@ -173,6 +170,8 @@ export const EA_CONFIG_CONTRACTS: Record<EaPanel, ConfigContract> = {
       "HedgingDistance",
       "EntryIntervalMinutes",
       "EntryTimeoutMinutes",
+      "TrailingStartPoints",
+      "TrailingLockPoints",
       "DisplayCurrency",
     ],
   },
@@ -218,20 +217,14 @@ export function validateEaConfig(
     if (typeof field !== "number" || !Number.isFinite(field)) return false;
     const isLegacyTrendTimeKey =
       acceptsLegacyTrendTime && Object.hasOwn(legacyTrendTimeRanges, key);
-    const isLegacyHedgingTrailKey =
-      panel === "hedgingtrap" &&
-      (key === "TrailingHedging" || key === "TrailingHedgingLock");
     const range = isLegacyTrendTimeKey
       ? legacyTrendTimeRanges[key]
-      : isLegacyHedgingTrailKey
-        ? ([0, 1e12] as const)
-        : contract.ranges[key];
+      : contract.ranges[key];
     const isInteger = contract.integerKeys.includes(key) || isLegacyTrendTimeKey;
     const selectOptions = contract.fields.find(([fieldKey]) => fieldKey === key)?.[3];
     return Boolean(
       (key in contract.defaults ||
-        isLegacyTrendTimeKey ||
-        isLegacyHedgingTrailKey) &&
+        isLegacyTrendTimeKey) &&
         range &&
         field >= range[0] &&
         field <= range[1] &&
@@ -289,20 +282,11 @@ export function panelConfig(panel: EaPanel, saved?: EaConfig | null): EaConfig {
             saved.JamSelesai ?? legacyTime(saved.EndHour, saved.EndMinute),
         }
       : {};
-  const legacyHedgingTrailValues: EaConfig =
-    panel === "hedgingtrap" && saved
-      ? {
-          TrailingAwal: saved.TrailingAwal ?? saved.TrailingHedging,
-          TrailingAwalLock:
-            saved.TrailingAwalLock ?? saved.TrailingHedgingLock,
-        }
-      : {};
   return Object.fromEntries(
     Object.entries(EA_CONFIG_CONTRACTS[panel].defaults).map(
       ([key, fallback]) => [
         key,
         saved?.[key] ??
-          legacyHedgingTrailValues[key] ??
           legacyTrendValues[key] ??
           fallback,
       ]

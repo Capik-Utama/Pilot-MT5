@@ -18,30 +18,48 @@ const corsHeaders = {
 const ONLINE_WINDOW_MS = 60_000;
 const COMMAND_TTL_MS = 45_000;
 const actions = new Set(["auto", "manual", "buy", "sell", "close_buy", "close_sell", "close_profit", "close_all", "reset"]);
-const configKeys = new Set([
+const trendConfigKeys = new Set([
   "GridDistance", "MaxLevels", "StartLot", "LotMultiplier", "MagicNumber",
   "BasketSL_USD", "TargetProfitUSD", "UseTrailing", "TrailingStartUSD",
   "TrailingStepUSD", "DisplayCurrency", "USDIDRRate", "JamTrading", "JamMulai",
-  "JamSelesai", "TradeComment", "InitialPendingDistance", "HedgingDistance",
-  "TrailingAwal", "TrailingAwalLock", "TrailingHedging", "TrailingHedgingLock",
-  "EntryIntervalMinutes", "EntryTimeoutMinutes",
+  "JamSelesai",
+]);
+const hedgingTrapConfigKeys = new Set([
+  "TradeComment", "MagicNumber", "InitialPendingDistance", "StartLot",
+  "LotMultiplier", "HedgingDistance", "EntryIntervalMinutes", "EntryTimeoutMinutes",
+  "TrailingStartPoints", "TrailingLockPoints", "BasketSL_USD", "DisplayCurrency",
+  "USDIDRRate", "JamTrading", "JamMulai", "JamSelesai",
+]);
+const hedgingTrapOnlyKeys = new Set([
+  "TradeComment", "InitialPendingDistance", "HedgingDistance", "EntryIntervalMinutes",
+  "EntryTimeoutMinutes", "TrailingStartPoints", "TrailingLockPoints",
 ]);
 
 function validConfig(value: unknown): value is Json {
   if (!value || typeof value !== "object" || Array.isArray(value)) return false;
   const entries = Object.entries(value as Json);
-  if (!entries.length || entries.length > configKeys.size || entries.some(([key]) => !configKeys.has(key))) return false;
-  return entries.every(([, item]) => (typeof item === "boolean" || (typeof item === "number" && Number.isFinite(item))));
+  if (!entries.length) return false;
+  const configKeys = panelFromEaConfig(value) === "hedgingtrap"
+    ? hedgingTrapConfigKeys
+    : trendConfigKeys;
+  if (entries.length > configKeys.size || entries.some(([key]) => !configKeys.has(key))) return false;
+  return entries.every(([key, item]) => {
+    if (key === "TradeComment") return typeof item === "string" && item.length >= 1 && item.length <= 64;
+    if (key === "JamMulai" || key === "JamSelesai")
+      return typeof item === "string" && /^(?:[01]\d|2[0-3]):[0-5]\d$/.test(item);
+    if (key === "JamTrading") return typeof item === "boolean";
+    if (typeof item !== "number" || !Number.isFinite(item)) return false;
+    if (key === "TrailingStartPoints" || key === "TrailingLockPoints")
+      return Number.isInteger(item) && item >= 0 && item <= 1_000_000;
+    return true;
+  });
 }
 function validEaConfig(value: unknown): value is Json {
-  if (!value || typeof value !== "object" || Array.isArray(value)) return false;
-  const entries = Object.entries(value as Json);
-  return entries.length === configKeys.size && entries.every(([key, item]) =>
-    configKeys.has(key) && typeof item === "number" && Number.isFinite(item));
+  return validConfig(value);
 }
 function panelFromEaConfig(value: unknown) {
   const config = value as Json | null;
-  return config && Object.hasOwn(config, "TradeComment")
+  return config && [...hedgingTrapOnlyKeys].some((key) => Object.hasOwn(config, key))
     ? "hedgingtrap"
     : "trend-by-capik";
 }
@@ -96,7 +114,9 @@ function sameConfig(expected: unknown, actual: unknown) {
   const actualRecord = actual as Json;
   return expectedEntries.length === Object.keys(actualRecord).length && expectedEntries.every(([key, value]) => {
     const current = actualRecord[key];
-    return typeof value === "number" && typeof current === "number" && Number.isFinite(current) && value === current;
+    if (typeof value !== typeof current) return false;
+    if (typeof value === "number") return Number.isFinite(current) && value === current;
+    return (typeof value === "string" || typeof value === "boolean") && value === current;
   });
 }
 
