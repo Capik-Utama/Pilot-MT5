@@ -1333,8 +1333,6 @@ export function registerMt5ApiRoutes(app: Express) {
           !b ||
           nums.some(k => !finite(b[k], -1e12, 1e15)) ||
           (b.eaPanel !== undefined && !normalizePanel(b.eaPanel)) ||
-          (b.eaConfig !== undefined &&
-            !validConfig(telemetryPanel, b.eaConfig)) ||
           (b.openPositions !== undefined &&
             (!Number.isInteger(b.openPositions) ||
               b.openPositions < 0 ||
@@ -1381,7 +1379,12 @@ export function registerMt5ApiRoutes(app: Express) {
             .limit(1);
           const currentAccount = lockedAccounts[0] ?? acct;
           let sync = false;
-          if (b.eaConfig !== undefined) {
+          // Telemetry is the liveness heartbeat. A stale/partially incompatible
+          // EA config must not make the whole heartbeat fail with HTTP 400;
+          // only accept config snapshots that match the current panel contract.
+          const telemetryConfigIsValid =
+            b.eaConfig !== undefined && validConfig(telemetryPanel, b.eaConfig);
+          if (telemetryConfigIsValid) {
             const pending = await tx
               .select()
               .from(mt5Commands)
@@ -1423,7 +1426,7 @@ export function registerMt5ApiRoutes(app: Express) {
             normalizePanel(currentAccount.eaPanel) ??
             "trend-by-capik";
           const effectiveConfig =
-            sync && b.eaConfig !== undefined
+            sync && telemetryConfigIsValid
               ? { ...(currentAccount.eaConfig ?? {}), ...b.eaConfig }
               : currentAccount.eaConfig;
           const balanceCheck = checkAutoAccountHealth(
