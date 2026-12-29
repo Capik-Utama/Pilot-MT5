@@ -1355,6 +1355,8 @@ export function registerMt5ApiRoutes(app: Express) {
           !["auto", "manual"].includes(b.eaMode) ||
           (b.userSelectedMode !== undefined &&
             !["auto", "manual"].includes(b.userSelectedMode)) ||
+          (b.remoteModePending !== undefined &&
+            typeof b.remoteModePending !== "boolean") ||
           typeof b.currency !== "string" ||
           !/^[A-Z]{3,8}$/.test(b.currency) ||
           typeof b.accountName !== "string" ||
@@ -1444,7 +1446,8 @@ export function registerMt5ApiRoutes(app: Express) {
             explicitSelectedMode,
             b.eaMode,
             currentAccount.eaMode === "auto" ? "auto" : "manual",
-            balanceCheck.allowed
+            balanceCheck.allowed,
+            b.remoteModePending === true
           );
           if (telemetrySafetyStatus === "blocked")
             telemetryAutoError = autoBalanceRejectionMessage(

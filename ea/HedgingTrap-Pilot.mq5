@@ -85,6 +85,7 @@ bool           PilotAutoSafetyBlocked = false;
 const int      PILOT_AUTO_SAFETY_FAILURE_THRESHOLD = 3;
 bool           PilotRemoteActive = false;
 bool           PilotModeSynced = false;
+string         PilotConnectionToken = "";
 string         PilotInputConfigSnapshot = "";
 bool           PilotInputIntervalsPending = false;
 int            PilotTelemetryIntervalMs = 1000;
@@ -254,7 +255,10 @@ int OnInit()
    CurrentCurrencyMode = (int)InpDisplayCurrency;
    InpUsdToIdr = HTUSDIDRRate;
 
-   PilotRemoteActive = EnablePilotRemote && EAConnectionToken != "" && !MQLInfoInteger(MQL_TESTER);
+   PilotConnectionToken = EAConnectionToken;
+   StringTrimLeft(PilotConnectionToken);
+   StringTrimRight(PilotConnectionToken);
+   PilotRemoteActive = EnablePilotRemote && PilotConnectionToken != "" && !MQLInfoInteger(MQL_TESTER);
    // Capture the MT5 inputs before restoring persisted Pilot config so changed
    // inputs can take precedence and be reflected in the next telemetry update.
    PilotInputConfigSnapshot = PilotConfigJson();
@@ -286,7 +290,7 @@ int OnInit()
    CreateDashboard();
    RefreshDashboardUI();
    if(PilotRemoteActive) EventSetMillisecondTimer(100);
-   else if(EnablePilotRemote && EAConnectionToken == "")
+   else if(EnablePilotRemote && PilotConnectionToken == "")
       Print("MT5 Pilot: isi EAConnectionToken dan izinkan https://personal-database.my.id di Options > Expert Advisors agar telemetri aktif.");
    return(INIT_SUCCEEDED);
 }
@@ -1349,7 +1353,7 @@ int PilotNormalizeInterval(const int value)
 
 string PilotIntervalInputKey()
 {
-   string tokenHint = StringSubstr(EAConnectionToken, 0, (int)MathMin(8, StringLen(EAConnectionToken)));
+   string tokenHint = StringSubstr(PilotConnectionToken, 0, (int)MathMin(8, StringLen(PilotConnectionToken)));
    StringReplace(tokenHint, "-", "X");
    StringReplace(tokenHint, "_", "Y");
    return "MTPH_I_" + IntegerToString((long)AccountInfoInteger(ACCOUNT_LOGIN)) + "_" + tokenHint;
@@ -1381,7 +1385,6 @@ void PilotOnTimer()
       PilotPollCommands();
       pollAttempted = true;
    }
-   if(!PilotModeSynced) return;
    now = GetTickCount();
    if(now - LastPilotTelemetryAt >= (uint)PilotTelemetryIntervalMs) {
       LastPilotTelemetryAt = now;
@@ -1485,7 +1488,10 @@ void PilotEnforceAutoBalance()
 
 int PilotHttp(const string method, const string route, const string body, string &response)
 {
-   if(StringLen(EAConnectionToken) < 40 || StringLen(EAConnectionToken) > 128) return -1;
+   if(StringLen(PilotConnectionToken) < 40 || StringLen(PilotConnectionToken) > 128) {
+      PrintFormat("MT5 Pilot: token tidak valid setelah trim (panjang %d; harus 40-128 karakter).", StringLen(PilotConnectionToken));
+      return -1;
+   }
    char data[];
    if(body != "") {
       int copied = StringToCharArray(body, data, 0, WHOLE_ARRAY, CP_UTF8);
@@ -1493,13 +1499,16 @@ int PilotHttp(const string method, const string route, const string body, string
    }
    char result[];
    string resultHeaders;
-   string headers = "Content-Type: application/json\r\nAuthorization: Bearer " + EAConnectionToken + "\r\n";
+   string headers = "Content-Type: application/json\r\nAuthorization: Bearer " + PilotConnectionToken + "\r\n";
    ResetLastError();
    int code = WebRequest(method, PilotApiBaseUrl + route, headers, 3000, data, result, resultHeaders);
    response = CharArrayToString(result, 0, -1, CP_UTF8);
    if(code < 0) {
       int err = GetLastError();
-      if(err != 4014) PrintFormat("MT5 Pilot: WebRequest gagal, error=%d. Izinkan https://personal-database.my.id pada Options > Expert Advisors.", err);
+      if(err == 4014)
+         Print("MT5 Pilot: WebRequest diblokir. Tambahkan URL persis https://personal-database.my.id ke Tools > Options > Expert Advisors > Allow WebRequest for listed URL.");
+      else
+         PrintFormat("MT5 Pilot: WebRequest gagal, error=%d, route=%s.", err, route);
    }
    return code;
 }
@@ -1690,7 +1699,7 @@ string PilotConfigJson()
 }
 string PilotConfigStateFile()
 {
-   string suffix = StringSubstr(EAConnectionToken, MathMax(0, StringLen(EAConnectionToken) - 8));
+   string suffix = StringSubstr(PilotConnectionToken, MathMax(0, StringLen(PilotConnectionToken) - 8));
    if(suffix == "") suffix = "LOCAL";
    return "HedgingTrapPilot_" + IntegerToString((long)AccountInfoInteger(ACCOUNT_LOGIN)) + "_" + suffix + ".json";
 }
@@ -1924,7 +1933,7 @@ void PilotSendTelemetry()
       ",\"running\":" + (isAutoTradingActive && !isTargetHitStatus ? "true" : "false") +
       ",\"isCentAccount\":" + (IsCentAccount() ? "true" : "false") +
       ",\"displayCurrency\":\"" + displayCurrency + "\",\"displayRate\":" + DoubleToString(rate, 4) +
-      ",\"eaMode\":\"" + mode + "\",\"userSelectedMode\":\"" + mode + "\",\"autoSafetyStatus\":\"" + (PilotAutoSafetyBlocked ? "blocked" : (PilotAutoSafetyFailureCount > 0 ? "warning" : "healthy")) + "\",\"autoSafetyFailureCount\":" + IntegerToString(PilotAutoSafetyFailureCount) + ",\"currency\":\"" + currency + "\",\"latencyMs\":" + IntegerToString(LastPilotLatencyMs) +
+      ",\"eaMode\":\"" + mode + "\",\"userSelectedMode\":\"" + mode + "\",\"remoteModePending\":" + (!PilotModeSynced ? "true" : "false") + ",\"autoSafetyStatus\":\"" + (PilotAutoSafetyBlocked ? "blocked" : (PilotAutoSafetyFailureCount > 0 ? "warning" : "healthy")) + "\",\"autoSafetyFailureCount\":" + IntegerToString(PilotAutoSafetyFailureCount) + ",\"currency\":\"" + currency + "\",\"latencyMs\":" + IntegerToString(LastPilotLatencyMs) +
       ",\"eaConfig\":" + PilotConfigJson() + "}";
    string response = "";
    uint started = GetTickCount();
@@ -1934,7 +1943,7 @@ void PilotSendTelemetry()
       LastPilotLatencyMs = (int)MathMin(elapsed, 60000);
       PilotApplyServerMode(response);
       RefreshDashboardUI();
-   } else if(code >= 400) PrintFormat("MT5 Pilot: telemetry ditolak (HTTP %d).", code);
+   } else if(code >= 400) PrintFormat("MT5 Pilot: telemetry ditolak (HTTP %d): %s", code, StringSubstr(response, 0, 240));
 }
 
 void PilotPollCommands()
@@ -1947,7 +1956,7 @@ void PilotPollCommands()
       ",\"applyInputIntervals\":" + (PilotInputIntervalsPending ? "true" : "false") + "}";
    int code = PilotHttp("POST", "/commands/next", body, response);
    if(code != 200) {
-      if(code >= 400) PrintFormat("MT5 Pilot: polling command gagal (HTTP %d).", code);
+      if(code >= 400) PrintFormat("MT5 Pilot: polling command gagal (HTTP %d): %s", code, StringSubstr(response, 0, 240));
       return;
    }
    PilotApplyServerMode(response);

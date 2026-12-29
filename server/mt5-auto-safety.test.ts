@@ -37,6 +37,11 @@ describe("AUTO account health guard", () => {
     expect(resolveTelemetryUserMode(null, "manual", "auto", true)).toBe("manual");
   });
 
+  it("preserves the stored mode while the EA is still syncing its remote mode", () => {
+    expect(resolveTelemetryUserMode("manual", "manual", "auto", true, true)).toBe("auto");
+    expect(resolveTelemetryUserMode("auto", "auto", "manual", true, true)).toBe("manual");
+  });
+
   it("warns on early failures and blocks only after three consecutive telemetry samples", () => {
     const bad = checkAutoAccountHealth(0, 100, "USD", false);
     const first = advanceAutoSafetyState(0, bad);

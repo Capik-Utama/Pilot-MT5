@@ -25,8 +25,10 @@ export function resolveTelemetryUserMode(
   explicitSelectedMode: unknown,
   legacyTelemetryMode: unknown,
   persistedMode: UserSelectedMode,
-  accountHealthy: boolean
+  accountHealthy: boolean,
+  preservePersistedMode = false
 ): UserSelectedMode {
+  if (preservePersistedMode) return persistedMode;
   if (explicitSelectedMode === "auto" || explicitSelectedMode === "manual")
     return explicitSelectedMode;
   if (accountHealthy && (legacyTelemetryMode === "auto" || legacyTelemetryMode === "manual"))
