@@ -47,8 +47,8 @@ input ulong    InpMagicNumber              = 888123;        // Magic Number
 input group "=== Distance & Lot Settings ==="
 input int      InpInitialPendingDistance = 250;              // Jarak Trigger Awal Virtual (poin)
 input double   InpStartLot               = 0.01;            // Lot Awal
-input double   InpLotMultiplier          = 5;             // Kelipatan lot Hedging
-input int      InpHedgingDistance        = 2500;             // Jarak hedging antar-level (point; 0 = disabled)
+input double   InpLotMultiplier          = 2.5;             // Kelipatan lot Hedging
+input int      InpHedgingDistance        = 5000;             // Jarak hedging antar-level (point; 0 = disabled)
 
 input group "=== Pengaturan Entry HedgingTrap ==="
 input ENUM_HT_ENTRY_INTERVAL InpEntryIntervalMinutes = ENTRY_ALWAYS; // Jeda candle antar-siklus awal; hedging aktif tidak ditunda
