@@ -4,7 +4,7 @@
 //+------------------------------------------------------------------+
 #property copyright "Copyright 2026"
 #property link      "https://www.mql5.com"
-#property version   "9.18"
+#property version   "9.19"
 #property description "HedgingTrap EA - Auto USD/USC Basket SL & TP with Always-White Status (Running, TS Buy, TS Sell, TARGET HIT)"
 #property strict
 
@@ -348,17 +348,25 @@ void OnTick()
 
       if(GetActivePositionCount() > 0)
       {
+         // Hormati lock trailing yang sudah aktif sebelum level hedge baru
+         // sempat mengubah BEP basket pada tick retrace yang sama.
+         ManageVirtualTrailingLock();
+      }
+
+      if(GetActivePositionCount() > 0)
+      {
          // Jika TP atau Trailing aktif, timeout entry tidak boleh menutup basket sebelum target/trailing tercapai.
          if(EntryWindowExpired())
          {
             double basketProfit = GetTotalPositionsProfitInBase();
             if(HTTrailingStartPoints <= 0 && basketProfit > 0.0)
+               CloseAllAndReset();
+            else
             {
-               if(CloseAllAndReset())
-                  MarkEntryCycleCompleted();
-            }
-            else if(basketProfit <= 0.0)
+               // Timeout mengakhiri jendela siklus awal, bukan basket yang
+               // sedang berjalan: teruskan hedging sampai trailing/TP point menutupnya.
                ManageVirtualHedging();
+            }
          }
          else
             ManageVirtualHedging();
@@ -709,6 +717,9 @@ double GetBasketPointsFromBEP(double &basketVolume, double &signedOpenNotional, 
    positionCount = 0;
    if(point <= 0.0 || bid <= 0.0 || ask <= 0.0) return 0.0;
 
+   // Satu arah: hasil ini sama dengan jarak point dari harga BEP weighted-average.
+   // BUY/SELL campuran: gunakan signed movement per posisi; tidak ada satu BEP
+   // harga yang valid untuk kedua arah, jadi hasilnya point basket ternormalisasi lot.
    double weightedPoints = 0.0;
    for(int i = PositionsTotal() - 1; i >= 0; i--)
    {
@@ -1018,6 +1029,9 @@ bool CloseAllAndReset()
    ResetVirtualTrailingState();
    entryCycleStartTime          = 0;
    lastEntryBarTime             = 0;
+   // TP/trailing, timeout, SL, dan penutupan basket lain semuanya mengakhiri
+   // satu siklus. Jangan mulai siklus kedua pada candle Entry tiap yang sama.
+   MarkEntryCycleCompleted();
    DeleteVirtualLines();
    return true;
 }
