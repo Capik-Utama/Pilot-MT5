@@ -4,7 +4,7 @@
 //+------------------------------------------------------------------+
 #property strict
 #property copyright "Copyright 2026, Capik Trading"
-#property version    "5.77"
+#property version    "5.81"
 
 // --- ENUMERATIONS ---
 enum ENUM_DISPLAY_CURRENCY { CURR_IDR, CURR_USD, CURR_USC };
@@ -15,26 +15,31 @@ enum ENUM_SL_TP_MODE { SLTP_GLOBAL, SLTP_INDIVIDU };
 input group         "== EA Execution Settings =="
 input int           InpIntervalSeconds    = 5;                   // Interval Entry Waktu (Detik)
 input double        InpLotAwal            = 0.01;                // Lot Entry Awal
-input double        InpLotStep            = 0.00;                   // Penambahan Lot Setiap Entry (0 = Lot Tetap)
+input double        InpLotStep            = 0.00;                // Penambahan Lot Setiap Entry (0 = Lot Tetap)
 input int           InpMaxLayers          = 0;                   // Maksimal Layer (0 = Tanpa Batas / Unlimited)
 
 input group         "== Pengaturan Indikator =="
-input ENUM_IND_CHOICE InpIndicatorType      = IND_HEIKIN;         // Pilihan Indikator (Heikin Ashi / Candlestick)
-input ENUM_TIMEFRAMES InpIndicatorTimeframe = PERIOD_CURRENT;     // Timeframe Indikator
+input ENUM_IND_CHOICE InpIndicatorType      = IND_HEIKIN;        // Pilihan Indikator (Heikin Ashi / Candlestick)
+input ENUM_TIMEFRAMES InpIndicatorTimeframe = PERIOD_CURRENT;    // Timeframe Indikator
 
 input group         "== Pengaturan Magic Number =="
-input long          InpMagicBuy           = 1001000;    // Magic Number untuk Posisi Buy
-input long          InpMagicSell          = 1001000;    // Magic Number untuk Posisi Sell
+input long          InpMagicBuy           = 1001000;             // Magic Number untuk Posisi Buy
+input long          InpMagicSell          = 1001000;             // Magic Number untuk Posisi Sell
 
 input group         "== Pengaturan Mata Uang Panel =="
-input ENUM_DISPLAY_CURRENCY InpDisplayCurrency = CURR_IDR;  // Default Display Panel: IDR
-input double        InpUSDIDRRate         = 180;   // Kurs USD ke IDR
+input ENUM_DISPLAY_CURRENCY InpDisplayCurrency = CURR_IDR;       // Default Display Panel: IDR
+input double        InpUSDIDRRate         = 180;                 // Kurs USD ke IDR
 
 input group         "== Pengaturan SL, TP & Trailing =="
-input ENUM_SL_TP_MODE InpSlTpMode         = SLTP_GLOBAL; // Pilih Mode SL & TP (Global / Individu)
-input double        InpStopLoss           = 1000;       // Stop Loss (Global Basket / Per Layer dalam Satuan Akun, 0 = OFF)
-input double        InpTakeProfit         = 1.0;       // Take Profit / Trailing Start (Satuan Akun, 0 = OFF)
-input double        InpTrailingLock       = 0.0;        // Trailing Lock (Satuan Akun, 0 = OFF / Jika 0 = TP biasa)
+input ENUM_SL_TP_MODE InpSlTpMode         = SLTP_GLOBAL;         // Pilih Mode SL & TP (Global / Individu)
+input double        InpStopLoss           = 1000;                // Stop Loss (Global Basket / Per Layer dalam Satuan Akun, 0 = OFF)
+input double        InpTakeProfit         = 1.25;                // Take Profit / Trailing Start (Satuan Akun, 0 = OFF)
+input double        InpTrailingLock       = 0.25;                // Trailing Lock (Satuan Akun, 0 = OFF / Jika 0 = TP biasa)
+
+input group         "=== Trading Hours (Broker Server Time) ==="
+input bool          JamTrading            = false;               // JamTrading (Aktifkan Filter Jam)
+input string        JamMulai              = "00:00";             // JamMulai (Format HH:MM)
+input string        JamSelesai            = "23:00";             // JamSelesai (Format HH:MM)
 
 //--- Global Variables Strategy
 datetime last_entry_time      = 0;
@@ -73,7 +78,37 @@ double LoadGV(string keyName, double defaultValue=0.0) {
 }
 
 void DelGV(string keyName) {
-   GlobalVariableDel(GetGVKey(keyName));
+   if(GlobalVariableCheck(GetGVKey(keyName))) {
+      GlobalVariableDel(GetGVKey(keyName));
+   }
+}
+
+//+------------------------------------------------------------------+
+//| FUNGSI FILTER JAM TRADING (BROKER SERVER TIME)                   |
+//+------------------------------------------------------------------+
+bool IsTradingTime() {
+   if(!JamTrading) return true; // Jika JamTrading = false, trading bebas 24 jam
+
+   MqlDateTime dt;
+   TimeToStruct(TimeCurrent(), dt);
+   int currentMinutes = dt.hour * 60 + dt.min;
+
+   string startParts[];
+   string endParts[];
+   if(StringSplit(JamMulai, ':', startParts) != 2 || StringSplit(JamSelesai, ':', endParts) != 2) {
+      return true; // Jika format salah, jangan blokir EA
+   }
+
+   int startMinutes = (int)StringToInteger(startParts[0]) * 60 + (int)StringToInteger(startParts[1]);
+   int endMinutes   = (int)StringToInteger(endParts[0]) * 60 + (int)StringToInteger(endParts[1]);
+
+   if(startMinutes <= endMinutes) {
+      // Rentang waktu normal dalam hari yang sama (contoh: 01:00 - 23:00)
+      return (currentMinutes >= startMinutes && currentMinutes <= endMinutes);
+   } else {
+      // Rentang waktu lintas hari (contoh: 22:00 - 04:00)
+      return (currentMinutes >= startMinutes || currentMinutes <= endMinutes);
+   }
 }
 
 //+------------------------------------------------------------------+
@@ -192,16 +227,20 @@ void OnTick() {
    }
 
    UpdateHistoryStats();
-   ManagePositions();
+   ManagePositions(); // Manajemen SL/TP/Trailing tetap jalan 24 jam untuk posisi aktif
 
-   if(CountPositions() == 0 && totalEntryCount > 0) {
+   int activePos = CountPositions();
+   if(activePos == 0 && totalEntryCount > 0) {
       totalEntryCount = 0; SaveGV("TotalEntryCount", 0.0);
       current_signal_phase = -1; SaveGV("CurrentSignalPhase", -1.0);
       cycle_start_time = 0; SaveGV("CycleStartTime", 0.0);
       DelGV("BasketPeak");
    }
 
-   if(isAutoTradingActive) {
+   // Logika Finish Current Cycle:
+   // Tetap entry jika masih dalam jam trading ATAU masih ada posisi terbuka (activePos > 0)
+   // Berhenti total hanya ketika activePos == 0 dan jam trading sudah habis
+   if(isAutoTradingActive && (IsTradingTime() || activePos > 0)) {
       int raw_sig = GetCurrentSignal(); 
       bool canEntry = false;
 
@@ -247,15 +286,44 @@ void OnTimer() {
 }
 
 //+------------------------------------------------------------------+
+//| FORMAT ANGKA DENGAN PEMISAH RIBUAN TITIK (CONTOH: 180.000)       |
+//+------------------------------------------------------------------+
+string FormatNumberWithDots(double value, int digits) {
+   string sign = (value < 0) ? "-" : "";
+   string raw  = DoubleToString(MathAbs(value), digits);
+
+   string intPart = raw;
+   string decPart = "";
+
+   int dotPos = StringFind(raw, ".");
+   if(dotPos >= 0) {
+      intPart = StringSubstr(raw, 0, dotPos);
+      decPart = StringSubstr(raw, dotPos); // Termasuk bagian desimal (misal ".25")
+   }
+
+   string formattedInt = "";
+   int len = StringLen(intPart);
+   for(int i = 0; i < len; i++) {
+      formattedInt += StringSubstr(intPart, i, 1);
+      int remaining = len - 1 - i;
+      if(remaining > 0 && (remaining % 3) == 0) {
+         formattedInt += ".";
+      }
+   }
+
+   return sign + formattedInt + decPart;
+}
+
+//+------------------------------------------------------------------+
 //| DUALGRID UI ENGINE MODULE                                        |
 //+------------------------------------------------------------------+
 string FormatCurrency(double amountUSD) {
    if(CurrentCurrencyMode == 1) { 
-      return StringFormat("%.2f USC", amountUSD * 100.0);
+      return FormatNumberWithDots(amountUSD * 100.0, 2) + " USC";
    } else if(CurrentCurrencyMode == 0) { 
-      return StringFormat("%.2f USD", amountUSD);
+      return FormatNumberWithDots(amountUSD, 2) + " USD";
    } else { 
-      return StringFormat("%.0f IDR", amountUSD * InpUsdToIdr);
+      return FormatNumberWithDots(amountUSD * InpUsdToIdr, 0) + " IDR";
    }
 }
 
@@ -382,9 +450,21 @@ void RefreshDashboardUI() {
    ObjectSetString(0, UIPrefix + "Profit", OBJPROP_TEXT, profitText);
    ObjectSetInteger(0, UIPrefix + "Profit", OBJPROP_COLOR, (totalClosedProfit >= 0 ? clrLime : clrRed));
 
+   int activePos = CountPositions();
    string statusText = "Status: ";
-   if(!isAutoTradingActive) statusText += "MANUAL";
-   else statusText += "ACTIVE";
+   if(!isAutoTradingActive) {
+      statusText += "MANUAL";
+      ObjectSetInteger(0, UIPrefix + "Status", OBJPROP_COLOR, clrWhite);
+   } else if(!IsTradingTime() && activePos > 0) {
+      statusText += "FINISHING CYCLE";
+      ObjectSetInteger(0, UIPrefix + "Status", OBJPROP_COLOR, clrYellow);
+   } else if(!IsTradingTime() && activePos == 0) {
+      statusText += "OUT OF HOURS";
+      ObjectSetInteger(0, UIPrefix + "Status", OBJPROP_COLOR, clrOrange);
+   } else {
+      statusText += "ACTIVE";
+      ObjectSetInteger(0, UIPrefix + "Status", OBJPROP_COLOR, clrLime);
+   }
    
    ObjectSetString(0, UIPrefix + "Status", OBJPROP_TEXT, statusText);
    
@@ -526,7 +606,6 @@ bool OpenOrder(ENUM_ORDER_TYPE type, double lot, long magic) {
 bool ClosePositionAsync(ulong ticket) {
    if(!PositionSelectByTicket(ticket)) return false;
    
-   // Pastikan posisi yang ditutup benar-benar milik magic number EA ini
    long magic = PositionGetInteger(POSITION_MAGIC);
    if(magic != InpMagicBuy && magic != InpMagicSell) return false;
    if(PositionGetString(POSITION_SYMBOL) != _Symbol) return false;
@@ -604,7 +683,6 @@ void ManagePositions() {
          if((magic == InpMagicBuy || magic == InpMagicSell) && PositionGetString(POSITION_SYMBOL) == _Symbol) {
             
             double profitNative = PositionGetDouble(POSITION_PROFIT) + PositionGetDouble(POSITION_SWAP);
-            double profitUSD = profitNative * accToUsd;
             currentTotalFloatingNative += profitNative;
             
             ENUM_POSITION_TYPE posType = (ENUM_POSITION_TYPE)PositionGetInteger(POSITION_TYPE);
@@ -617,33 +695,49 @@ void ManagePositions() {
                countSell++;
             }
 
-            // --- EVALUASI SL & TP / TRAILING INDIVIDU ---
+            // --- EVALUASI SL & TP / TRAILING INDIVIDU (SATUAN AKUN ASLI) ---
             if(InpSlTpMode == SLTP_INDIVIDU) {
-               if(InpStopLoss > 0 && profitUSD <= -MathAbs(InpStopLoss)) {
-                  PrintFormat("[INDIVIDUAL SL TRIGGERED] Ticket: %d | Magic: %d | Profit: %.2f", (int)ticket, (int)magic, profitUSD);
+               string peakKey = "Peak_" + IntegerToString(ticket);
+
+               if(InpStopLoss > 0 && profitNative <= -MathAbs(InpStopLoss)) {
+                  PrintFormat("[INDIVIDUAL SL] Ticket: %d | Profit: %.2f | SL: -%.2f", (int)ticket, profitNative, MathAbs(InpStopLoss));
                   ClosePositionAsync(ticket);
-                  DelGV("Peak_" + IntegerToString(ticket));
+                  DelGV(peakKey);
+                  continue;
                }
-               else if(InpTakeProfit > 0) {
+               
+               if(InpTakeProfit > 0) {
                   if(InpTrailingLock <= 0) {
-                     if(profitUSD >= MathAbs(InpTakeProfit)) {
-                        PrintFormat("[INDIVIDUAL TP TRIGGERED] Ticket: %d | Magic: %d | Profit: %.2f", (int)ticket, (int)magic, profitUSD);
+                     // TP Biasa tanpa Trailing
+                     if(profitNative >= MathAbs(InpTakeProfit)) {
+                        PrintFormat("[INDIVIDUAL TP] Ticket: %d | Profit: %.2f | TP: %.2f", (int)ticket, profitNative, MathAbs(InpTakeProfit));
                         ClosePositionAsync(ticket);
-                        DelGV("Peak_" + IntegerToString(ticket));
+                        DelGV(peakKey);
                      }
                   } 
                   else {
-                     string peakKey = "Peak_" + IntegerToString(ticket);
-                     double peakProfit = LoadGV(peakKey, profitUSD);
-                     if(profitUSD > peakProfit) {
-                        peakProfit = profitUSD;
-                        SaveGV(peakKey, peakProfit);
+                     // Logika Trailing Individu
+                     double tpStart = MathAbs(InpTakeProfit);
+                     double lockAmt = MathAbs(InpTrailingLock);
+                     
+                     double peakProfit = LoadGV(peakKey, -999999999.0);
+                     
+                     if(profitNative >= tpStart) {
+                        if(profitNative > peakProfit) {
+                           peakProfit = profitNative;
+                           SaveGV(peakKey, peakProfit);
+                        }
                      }
                      
-                     if(peakProfit >= InpTakeProfit) {
-                        double stopLevel = InpTrailingLock + (peakProfit - InpTakeProfit);
-                        if(profitUSD <= stopLevel) {
-                           PrintFormat("[INDIVIDUAL TRAILING STOP TRIGGERED] Ticket: %d | Magic: %d | Profit: %.2f | StopLevel: %.2f", (int)ticket, (int)magic, profitUSD, stopLevel);
+                     if(peakProfit >= tpStart) {
+                        double trailingDistance = (lockAmt < tpStart) ? (tpStart - lockAmt) : 0.0;
+                        double stopLevel = peakProfit - trailingDistance;
+                        
+                        if(stopLevel < lockAmt && lockAmt < tpStart) stopLevel = lockAmt;
+
+                        if(profitNative <= stopLevel) {
+                           PrintFormat("[INDIVIDUAL TRAILING HIT] Ticket: %d | Profit: %.2f | Peak: %.2f | StopLevel: %.2f", 
+                                       (int)ticket, profitNative, peakProfit, stopLevel);
                            ClosePositionAsync(ticket);
                            DelGV(peakKey);
                         }
@@ -655,6 +749,7 @@ void ManagePositions() {
       }
    }
    
+   // Konversi ke USD hanya untuk keperluan tampilan Dashboard
    currentFloatingUSD = currentTotalFloatingNative * accToUsd;
    double floatBuyUSD  = floatBuyNative * accToUsd;
    double floatSellUSD = floatSellNative * accToUsd;
@@ -665,33 +760,52 @@ void ManagePositions() {
    
    int totalActivePositions = countBuy + countSell;
 
-   // --- EVALUASI GLOBAL BASKET SL & TP / TRAILING ---
-   if(InpSlTpMode == SLTP_GLOBAL && totalActivePositions > 0) {
+   // Bersihkan BasketPeak jika tidak ada posisi aktif
+   if(totalActivePositions == 0) {
+      DelGV("BasketPeak");
+      return;
+   }
+
+   // --- EVALUASI GLOBAL BASKET SL & TP / TRAILING (SATUAN AKUN ASLI) ---
+   if(InpSlTpMode == SLTP_GLOBAL) {
       if(InpStopLoss > 0 && currentTotalFloatingNative <= -MathAbs(InpStopLoss)) {
-         PrintFormat("[BASKET SL TRIGGERED] Current Floating: %.2f | SL Limit: -%.2f", currentTotalFloatingNative, InpStopLoss);
+         PrintFormat("[BASKET SL] Floating: %.2f | SL Limit: -%.2f", currentTotalFloatingNative, MathAbs(InpStopLoss));
          BulkCloseAll();
          return;
       }
       
       if(InpTakeProfit > 0) {
          if(InpTrailingLock <= 0) {
+            // TP Global Biasa
             if(currentTotalFloatingNative >= MathAbs(InpTakeProfit)) {
-               PrintFormat("[BASKET TP TRIGGERED] Current Floating: %.2f | TP Limit: %.2f", currentTotalFloatingNative, InpTakeProfit);
+               PrintFormat("[BASKET TP] Floating: %.2f | TP Limit: %.2f", currentTotalFloatingNative, MathAbs(InpTakeProfit));
                BulkCloseAll();
                return;
             }
          } else {
+            // Logika Trailing Global
             string gPeakKey = "BasketPeak";
-            double basketPeak = LoadGV(gPeakKey, currentTotalFloatingNative);
-            if(currentTotalFloatingNative > basketPeak) {
-               basketPeak = currentTotalFloatingNative;
-               SaveGV(gPeakKey, basketPeak);
+            double tpStart  = MathAbs(InpTakeProfit);
+            double lockAmt  = MathAbs(InpTrailingLock);
+            
+            double basketPeak = LoadGV(gPeakKey, -999999999.0);
+            
+            if(currentTotalFloatingNative >= tpStart) {
+               if(currentTotalFloatingNative > basketPeak) {
+                  basketPeak = currentTotalFloatingNative;
+                  SaveGV(gPeakKey, basketPeak);
+               }
             }
             
-            if(basketPeak >= InpTakeProfit) {
-               double stopLevel = InpTrailingLock + (basketPeak - InpTakeProfit);
+            if(basketPeak >= tpStart) {
+               double trailingDistance = (lockAmt < tpStart) ? (tpStart - lockAmt) : 0.0;
+               double stopLevel = basketPeak - trailingDistance;
+               
+               if(stopLevel < lockAmt && lockAmt < tpStart) stopLevel = lockAmt;
+
                if(currentTotalFloatingNative <= stopLevel) {
-                  PrintFormat("[BASKET TRAILING STOP TRIGGERED] Current Floating: %.2f | StopLevel: %.2f", currentTotalFloatingNative, stopLevel);
+                  PrintFormat("[BASKET TRAILING HIT] Floating: %.2f | Peak: %.2f | StopLevel: %.2f", 
+                              currentTotalFloatingNative, basketPeak, stopLevel);
                   BulkCloseAll();
                   DelGV(gPeakKey);
                   return;
